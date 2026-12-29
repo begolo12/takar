@@ -1,6 +1,10 @@
 # Takar — Kalkulator KPI & Insentif Sales
 
-Takar adalah kalkulator KPI dan insentif sales berbahasa Indonesia untuk manajer penjualan B2B. Satu halaman kerja untuk mengisi konteks evaluasi, menyunting indikator KPI, melihat skor akhir dan estimasi bonus secara langsung, lalu mencetak atau menyimpan lembar evaluasi sebagai PDF A4.
+Takar adalah kalkulator KPI dan insentif sales berbahasa Indonesia untuk manajer penjualan B2B. Alurnya tiga langkah dalam satu halaman kerja:
+
+1. **Master Data** — atur periode, batas maksimum skor, target bonus, lalu susun indikator KPI (nama, satuan, bobot, target) sekali saja untuk semua sales.
+2. **Isi Sales** — tambah daftar sales per orang, lalu isi realisasi tiap indikator; skor dan estimasi insentif dihitung langsung saat mengetik.
+3. **KPI & Insentif** — lihat ringkasan tim dan hasil per sales (skor akhir, status tier, estimasi insentif, rincian capaian), salin ringkasan, atau cetak/simpan lembar evaluasi sebagai PDF A4 satu halaman.
 
 Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sales" menjadi SPA React yang persisten (localStorage + cloud Neon Postgres Singapura) dan dapat diakses.
 
@@ -14,17 +18,16 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 
 ## Fitur
 
-- **Konteks evaluasi:** nama sales/tim, periode, batas maksimum skor per indikator (100–200%, default 120%), dan target bonus penuh (default Rp 5.000.000). Input Rupiah dan desimal koma dinormalisasi otomatis.
-- **Ledger KPI editable:** 6 indikator contoh (bobot, target, realisasi, satuan). Setiap baris menghitung capaian mentah, batas maksimum, skor tertimbang, dan progress bar. Total bobot divalidasi tepat 100% dengan peringatan selisih.
-- **Panel hasil langsung:** skor akhir KPI, status tier (Optimal / Memenuhi Sebagian / Di Bawah Target), estimasi insentif dalam Rupiah, status validitas bobot, serta tombol **Salin ringkasan**.
-- **Skema insentif & penggaris tier:** visual posisi skor pada skala 0–120% (menyesuaikan batas maksimum) di atas tiga kartu tier, dengan CTA membuka ringkasan.
-- **Rail navigasi (desktop ≥1024 px):** lompat ke bagian Hasil, Indikator, atau Skema; tambah indikator; cetak; dilengkapi indikator progres baca yang mengikuti scroll.
-- **Dialog ringkasan evaluasi:** narasi siap-bagikan (skor, status, bonus, validitas bobot), fakta kontribusi terbesar & capaian terendah, salin ke papan klip, **salin tautan lembar cloud**, dan cetak/PDF.
-- **Tambah, hapus, urungkan, reset:** baris baru langsung fokus; hapus memunculkan toast "Urungkan" selama 7 detik; reset ke template standar selalu lewat dialog konfirmasi.
-- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`takar.sheet.v1`) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) sehingga tautan bisa dibagikan/dibuka di perangkat lain; `Salin tautan` tersedia di dialog ringkasan. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
+- **Stepper tiga langkah di header:** Master Data → Isi Sales → KPI & Insentif, dengan jumlah indikator/sales di tiap tab; langkah bisa diklik langsung.
+- **Master Data (langkah 1):** periode, batas maksimum skor 100–200% (default 120%, kosong/0 kembali ke 120%), target bonus penuh (default Rp 5.000.000, format Rupiah otomatis), dan tabel indikator editable (nama, satuan, bobot, target). Total bobot divalidasi tepat 100% dengan peringatan selisih. Skema insentif tiga tier selalu terlihat di samping agar bobot dan target diisi dengan acuan yang benar.
+- **Isi Sales per orang (langkah 2):** daftar sales di panel kiri (skor & estimasi insentif ringkas + titik status), detail sales terpilih di kanan — nama editable, skor & estimasi live, tabel realisasi per indikator dengan capaian, progress bar, dan skor tertimbang. Bobot, target, dan satuan dikunci dari master; ubah master lewat tautan "Perbaiki di Master Data" bila bobot belum 100%. Tambah, hapus, dan urungkan sales.
+- **KPI & Insentif per orang (langkah 3):** strip ringkasan tim (total sales, rata-rata skor, total estimasi insentif, status bobot master), daftar sales, panel hasil gelap horizontal per sales (skor akhir, status tier, estimasi insentif, status validitas bobot, tombol **Salin ringkasan**), dan tabel rincian KPI read-only.
+- **Dialog ringkasan evaluasi:** narasi siap-bagikan untuk sales terpilih (skor, status, bonus, validitas bobot), fakta kontribusi skor terbesar & capaian terendah, salin ringkasan, **salin tautan lembar cloud** (`?s=<id>`), dan cetak/PDF.
+- **Tambah, hapus, urungkan, reset:** indikator/sales baru langsung fokus; hapus indikator ikut memangkas realisasi semua sales; hapus memunculkan toast "Urungkan" selama 7 detik yang memulihkan seluruh workspace; reset ke template standar (master + 2 sales contoh) selalu lewat dialog konfirmasi dan kembali ke langkah Master Data.
+- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`takar.workspace.v2`; data lama `takar.sheet.v1` dimigrasikan otomatis menjadi workspace v2 dengan satu sales) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) pada perubahan pertama sehingga tautan bisa dibagikan/dibuka di perangkat lain. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
 - **Indikator status sinkron:** "Tersimpan di cloud" (Neon), "Menyinkronkan…", "Memuat dari cloud…", atau "Tersimpan di perangkat" saat offline/fallback.
-- **Cetak / PDF A4 satu halaman:** tata letak cetak khusus (tanpa rail/tombol, tabel penuh, panel hasil putih, skema tier tiga kolom).
-- **Responsif & aksesibel:** tabel berubah menjadi kartu ledger di bawah 1360 px, kartu ringkas di ponsel; target WCAG 2.2 AA (axe-core 0 pelanggaran), focus ring terlihat, label kolom memakai `aria-labelledby`, heading `h1` → `h2`, skip link, dan dukungan `prefers-reduced-motion`.
+- **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop Takar + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, batas maks), tabel KPI, skema tier tiga kolom, dan catatan. Tanpa sales, lembar mencetak ringkasan master + daftar indikator.
+- **Responsif & aksesibel:** layout kompak — dua kolom (master + panel samping) di ≥1024 px, daftar sales menjadi strip horizontal di <1024 px, tabel berubah menjadi kartu berlabel di <720 px. Target WCAG 2.2 AA (axe-core 0 pelanggaran), focus ring terlihat, skip link, heading `h1` → `h2`, dan dukungan `prefers-reduced-motion`.
 
 ## Tiket cepat
 
@@ -33,7 +36,7 @@ npm install
 npm run dev        # server pengembangan Vite (UI saja; API /api butuh vercel dev)
 npm run build      # typecheck (tsc -b) + build produksi ke dist/
 npm run preview    # sajikan hasil build
-npm test           # 14 unit test logika KPI + cloud helper (node --test)
+npm test           # 26 unit test logika KPI v2, migrasi, cloud helper, ringkasan (node --test)
 npm run lint       # oxlint src
 npm run typecheck  # tsc -b (termasuk API)
 npm run db:init    # buat tabel takar_sheets di Neon (butuh DATABASE_URL)
@@ -42,27 +45,47 @@ vercel dev         # jalankan Vite + /api/* secara lokal (butuh vercel link)
 
 Butuh Node.js 22+ (dites dengan Node 24) dan npm. Untuk pengembangan penuh (UI + API cloud), siapkan `.env.local` berisi `DATABASE_URL` (pooled connection string Neon) atau jalankan `vercel env pull`, lalu `npm run db:init` dan `vercel dev`. Font di-self-host melalui `@fontsource-variable`.
 
+## Model data
+
+```ts
+type Workspace = {
+  version: 2
+  master: {
+    period: string
+    capMax: string
+    baseBonus: string
+    kpis: Array<{ id: string; name: string; unit: string; weight: string; target: string }>
+  }
+  sales: Array<{ id: string; name: string; actuals: Record<string, string> }>
+}
+```
+
+- Bobot, target, dan satuan hanya ada di `master.kpis`; realisasi (`actuals`) disimpan per sales dengan kunci `kpiId`.
+- Komputasi: `computeKpis(master, items)` menghitung baris + skor akhir; `computePerson(master, sales)` dan `computeWorkspace(workspace)` menghasilkan hasil per sales, total sales, rata-rata skor, dan total estimasi insentif; `masterWeightValid(kpis)` memvalidasi total bobot.
+- Migrasi: payload v1 (`takar.sheet.v1` atau field `sheet` dari API lama) diubah menjadi workspace v2 dengan satu sales bernama `meta.salesName` dan realisasi dari tiap baris KPI.
+- Batas: maksimum 100 indikator (master) dan 50 sales per workspace.
+
 ## Database Neon (Singapura) & API
 
 - **Project Neon:** `takar` · region `aws-ap-southeast-1` (Singapura) · Postgres 18 · database `neondb`.
-- **Skema** (`db/schema.sql`): tabel `takar_sheets (id text primary key, payload jsonb not null, created_at timestamptz default now(), updated_at timestamptz default now())` + indeks `updated_at`.
+- **Skema** (`db/schema.sql`): tabel `takar_sheets (id text primary key, payload jsonb not null, created_at timestamptz default now(), updated_at timestamptz default now())` + indeks `updated_at`. Kolom `payload` menyimpan workspace v2 (tanpa perubahan skema).
 - **API Vercel Functions:**
-  - `GET /api/sheet?id=<id>` → `200 { id, sheet, updatedAt }` · `404 not_found` · `400 invalid_id` · `503 database_not_configured`.
-  - `PUT /api/sheet` body `{ id, sheet }` → validasi ketat (`isValidSheet`, maks 100 KPI, payload ≤64 KB), upsert, `200 { id, updatedAt }`.
+  - `GET /api/sheet?id=<id>` → `200 { id, workspace, updatedAt }` · `404 not_found` · `400 invalid_id` · `503 database_not_configured`. Payload v1 lama yang masih tersimpan di database dimigrasikan otomatis ke workspace v2 saat dibaca.
+  - `PUT /api/sheet` body `{ id, workspace }` (juga menerima field `sheet` lama) → validasi ketat (`isValidWorkspace` / migrasi v1, maks 100 KPI, 50 sales, payload ≤128 KB), upsert, `200 { id, updatedAt }`.
   - `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`.
-- Driver: `@neondatabase/serverless` (HTTP, cocok untuk Vercel Functions). ID lembar: `^[a-z0-9]{8,32}$` (dibuat acak 13 karakter `s` + 12 base36). Tidak ada autentikasi: siapa pun yang memegang tautan `?s=<id>` dapat melihat/mengubah lembar tersebut (prototipe berbagi via tautan).
+- Driver: `@neondatabase/serverless` (HTTP, cocok untuk Vercel Functions). ID lembar: `^[a-z0-9]{8,32}$` (dibuat acak 13 karakter `s` + 12 base36). Tidak ada autentikasi: siapa pun yang memegang tautan `?s=<id>` dapat melihat/mengubah lembar tersebut.
 - Variabel lingkungan: `DATABASE_URL` (wajib di Vercel Production/Preview; lihat `.env.example`).
 
 ## Rumus & skema
 
-Untuk setiap indikator:
+Untuk setiap indikator (bobot/target dari master, realisasi dari sales):
 
 - `capaianMentah = target > 0 ? (realisasi / target) × 100 : 0`
 - `capaianTerbatas = min(capaianMentah, batasMaks)` (batas maks efektif 100–200%)
-- `skorAkhir = (capaianTerbatas / 100) × bobot`
-- `skorAkhirKPI = Σ skorAkhir`
+- `skorBaris = (capaianTerbatas / 100) × bobot`
+- `skorAkhirKPI = Σ skorBaris`
 
-Total bobot valid bila tepat 100%. Status dan estimasi insentif:
+Total bobot valid bila tepat 100% (toleransi floating-point kecil). Status dan estimasi insentif:
 
 | Tier | Rentang skor | Perilaku insentif |
 | --- | --- | --- |
@@ -70,32 +93,42 @@ Total bobot valid bila tepat 100%. Status dan estimasi insentif:
 | Memenuhi Sebagian | 85% – <100% | `targetBonus × skor / 100` |
 | Di Bawah Target | < 85% | Rp 0 |
 
-Nilai default (Tim Sales B2B, Q1 2027, batas 120%, bonus Rp 5.000.000) menghasilkan skor **93,9%** (93,87) dan estimasi insentif **Rp 4.693.333**. Detail lengkap ada di [PRODUCT.md](PRODUCT.md).
+Data contoh default (Q1 2027, batas 120%, bonus Rp 5.000.000, 6 indikator):
+
+- **Andi Pratama** — skor **93,9%** (93,87), Memenuhi Sebagian, estimasi **Rp 4.693.333**.
+- **Sari Dewi** — skor **107,6%** (107,63), Optimal, estimasi **Rp 5.381.667**.
+- Ringkasan tim — rata-rata **100,8%**, total estimasi **Rp 10.075.000**.
+
+Detail lengkap ada di [PRODUCT.md](PRODUCT.md).
 
 ## Struktur proyek
 
 ```text
 src/
-  App.tsx                     Orkestrasi state, sinkronisasi cloud, header/h1, main, footer, dialog reset & ringkasan
-  index.css                   Token palet sage ledger, layout rail + workbench, tabel, cetak A4
+  App.tsx                     Orkestrasi workspace v2, langkah, sinkronisasi cloud, undo/reset, dialog, print
+  index.css                   Token palet sage, layout kompak, stepper, tabel/kartu responsif, lembar cetak A4
   main.tsx                    Entry React
   components/
     takar/
       BrandMark.tsx           Tally mark SVG
-      MetaStrip.tsx           Empat field konteks evaluasi
-      PortalRail.tsx          Rail navigasi kiri + aksi cepat
-      KpiTable.tsx            Tabel ledger editable (desktop) / kartu (mobile)
-      ResultPanel.tsx         Panel hasil gelap + salin ringkasan + progress scroll
+      MasterStep.tsx          Langkah 1: pengaturan evaluasi + tabel KPI master
+      SalesStep.tsx           Langkah 2: panel daftar sales + detail realisasi sales terpilih
+      KpiStep.tsx             Langkah 3: strip ringkasan tim + panel hasil + rincian per sales
+      PeopleList.tsx          Panel daftar sales (skor, insentif, status) + tombol tambah
+      SchemeNote.tsx          Kartu skema insentif tiga tier (dipakai di langkah 1)
+      ResultPanel.tsx         Panel hasil gelap per sales + salin ringkasan
       SummaryDialog.tsx       Dialog ringkasan evaluasi (Radix Dialog) + salin tautan
+      PrintSheet.tsx          Lembar cetak A4 khusus (hasil sales atau master)
     ui/                       Komponen shadcn/ui (button, input, table, dialog, alert-dialog, tooltip, ...)
   lib/
-    kpi.ts                    Tipe, default, rumus computeSheet, formatter, sanitasi, parse localStorage, isValidSheet
-    kpi.test.ts               11 unit test (node:test)
+    kpi.ts                    Model v2, default, migrasi v1→v2, komputasi, validasi, formatter, parse localStorage
+    kpi.test.ts               15 unit test (node:test)
     cloud.ts                  Helper sinkronisasi cloud: ID, fetch/save /api/sheet, validasi
-    cloud.test.ts             3 unit test helper cloud (node:test)
+    cloud.test.ts             6 unit test helper cloud (node:test)
     summary.ts                Pembentuk narasi & fakta ringkasan + util salin papan klip
+    summary.test.ts           5 unit test ringkasan (node:test)
 api/
-  sheet.ts                    Vercel Function GET/PUT lembar KPI di Neon Postgres
+  sheet.ts                    Vercel Function GET/PUT workspace di Neon Postgres
   health.ts                   Vercel Function health check database
 db/
   schema.sql                  Skema tabel takar_sheets
@@ -105,16 +138,15 @@ scripts/
 
 ## Cetak / PDF
 
-Tombol **Cetak / PDF** (header, rail, panel hasil, atau dialog ringkasan) memanggil `window.print()`. CSS `@media print` menyembunyikan navigasi/tombol, menampilkan kop cetak (Takar · periode · tim), dan menyusun ulang panel hasil, tabel KPI, serta skema tier ke satu halaman A4 (`@page size: A4 portrait`). Verifikasi terakhir: 1 halaman.
+Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`. Saat `@media print`, `.app-shell` disembunyikan dan `PrintSheet` ditampilkan; `@page size: A4 portrait` dengan margin 12–13 mm. Lembar memuat kop Takar (periode + nama sales), empat kartu ringkasan, tabel indikator dengan capaian & skor, total, skema insentif tiga kolom, dan catatan pembulatan. Verifikasi terakhir: 1 halaman untuk lembar sales terpilih maupun lembar master tanpa sales.
 
 ## Aksesibilitas & verifikasi
 
-- **Unit test:** 14/14 lulus (`npm test`).
-- **E2E browser (Puppeteer, Chrome) lokal:** 19 skenario lulus — nilai awal, edit realisasi, batas maks, bobot tidak valid, tambah/hapus/urungkan, dialog reset, target 0, format Rupiah/desimal, persistensi & pemulihan localStorage, state kosong, dialog ringkasan + salin papan klip, salin dari panel hasil, rail navigasi, dan cloud sync (mock API: muat `?s=`, autosave PUT, indikator cloud, salin tautan).
-- **E2E live Vercel + Neon:** lulus — muat default lokal, edit memicu autosave cloud dan URL `?s=`, dialog ringkasan memiliki `Salin tautan`, muat `?s=` di konteks browser baru (localStorage kosong), edit tersimpan ke cloud, reload mengambil perubahan terbaru, tanpa console/page error aplikasi.
-- **API live:** `GET /api/health` → `db:true`, region `aws-ap-southeast-1`; `PUT /api/sheet` → 200; `GET /api/sheet?id=` → 200 dengan payload sama; id tidak ada → 404; id/sheet tidak valid → 400.
-- **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada desktop 1440, ponsel 390, dialog reset, dialog ringkasan, dan dialog ringkasan versi ponsel.
-- **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 tanpa overflow horizontal; perilaku `prefers-reduced-motion` dihormati.
+- **Unit test:** 26/26 lulus (`npm test`) — rumus KPI v2 & data contoh (Andi 93,87% / Rp 4.693.333, Sari 107,63% / Rp 5.381.667, rata-rata 100,75%), cap batas maks, tier & pembulatan, bobot tidak valid, target 0/negatif, parse angka desimal koma, migrasi v1→v2, validasi workspace (batas 101 KPI / 51 sales, id ganda, realisasi yatim), helper cloud (fetch workspace v2, migrasi payload v1 API, tolak payload invalid tanpa jaringan), dan narasi/fakta ringkasan.
+- **E2E browser (Puppeteer, Chrome) lokal, mock API `/api/sheet`:** 7/7 skenario lulus — default master + validasi bobot + sinkronisasi cloud PUT/URL `?s=`, tambah/hapus/urungkan indikator (realisasi sales ikut kembali), isi sales per orang (pilih, edit realisasi, tambah, rename, hapus, urungkan), KPI per orang + ringkasan + salin ringkasan/tautan, persistensi localStorage + migrasi data v1 lama, muat `?s=` dari cloud + autosave + reload, state kosong + dialog reset.
+- **E2E live Vercel + Neon:** lulus — lihat bagian verifikasi live di commit/deploy terakhir (API PUT/GET payload `workspace`, muat `?s=` di browser baru, autosave, reload).
+- **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada 9 skenario (desktop 1440 & mobile 390 untuk ketiga langkah, dialog reset, dialog ringkasan desktop & mobile).
+- **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah tanpa overflow horizontal.
 - **Build & lint:** `npm run build` dan `npm run typecheck` lulus; `npm run lint` hanya menyisakan 1 peringatan upstream shadcn di `src/components/ui/button.tsx` (`react/only-export-components`).
 
 ## Asumsi & batasan

@@ -1,12 +1,12 @@
 # DESIGN.md — Takar
 
-Dokumen ini mencatat keputusan visual final setelah pembangunan ulang dengan arah **Takar** dan penyempurnaan menggunakan checker Taste + Impeccable.
+Dokumen ini mencatat keputusan visual final arah **Takar** setelah perombakan alur tiga langkah yang lebih intuitif dan compact.
 
 ## Arah visual
 
-**Meja kerja ledger editorial-keuangan.** Takar terasa seperti lembar kerja akuntan yang tenang: kertas sage pucat bergaris halus, tipografi serif display untuk judul dan angka utama, data tabular sans untuk angka, satu panel hasil gelap sebagai laba-laba (spine) di kanan, dan rail navigasi gelap di kiri seperti punggung buku besar. Tidak ada gradien dekoratif, glow ungu, kartu kaca, atau ornamen AI generik.
+**Meja kerja ledger editorial-keuangan yang ringkas.** Takar terasa seperti lembar kerja akuntan yang tenang: kertas sage pucat bergaris halus, tipografi serif display untuk judul dan angka utama, data tabular sans untuk angka, satu panel hasil gelap sebagai fokus di langkah KPI, dan stepper di header sebagai tulang punggung alur kerja. Tidak ada gradien dekoratif, glow ungu, kartu kaca, atau ornamen AI generik.
 
-Kata kunci: tenang, presisi, hangat, dapat diaudit.
+Kata kunci: tenang, presisi, hangat, terurut, dapat diaudit.
 
 ## Palet
 
@@ -15,69 +15,69 @@ Token didefinisikan di `src/index.css` (`:root`) dan dipetakan ke Tailwind v4 le
 | Peran | Token | Nilai | Catatan |
 | --- | --- | --- | --- |
 | Kertas | `--paper` | `#edf0e8` | Sage pucat, bukan cream; kontras teks utama 14,3:1 |
-| Kertas terangkat | `--paper-raised` | `#f8f9f3` | Kartu tier aktif, dialog, hover |
-| Kertas dalam | `--paper-deep` | `#e1e6dc` | Strip bobot, kartu tier pasif |
-| Tinta | `--ink` | `#1c211d` | Teks utama, rail, tombol salin |
+| Kertas terangkat | `--paper-raised` | `#f8f9f3` | Kartu, dialog, stepper aktif |
+| Kertas dalam | `--paper-deep` | `#e1e6dc` | Track stepper, bar capaian, chip |
+| Tinta | `--ink` | `#1c211d` | Teks utama, toast, tombol salin |
 | Tinta lembut / redup | `--ink-soft` / `--ink-mute` | `#414a42` / `#5c675d` | Sekunder & label (≥4,5:1 di atas kertas) |
 | Garis | `--line` / `--line-soft` / `--line-strong` | `#ccd3c7` / `#dee4d9` / `#a9b3a7` | Hairline ledger |
-| Aksen terakota | `--brand` / `--brand-strong` / `--brand-soft` | `#b44023` / `#953218` / `#f3ddd4` | CTA utama, tier aktif, penanda |
+| Aksen terakota | `--brand` / `--brand-strong` / `--brand-soft` | `#b44023` / `#953218` / `#f3d9cf` | CTA utama, langkah aktif, penanda |
 | Slab gelap | `--slab` / `--slab-2` | `#1f2923` / `#2a372f` | Panel hasil |
 | Teks slab | `--slab-ink` / `--slab-muted` | `#f6f0e4` / `#b8bcb2` | Di atas slab |
 | Semantik | `--forest` / `--amber` / `--brick` (+ `-soft`, `-light`) | hijau tua / kuning tua / bata | Status tier, validasi, progress bar |
 
-Tidak ada radial glow berwarna pada panel hasil; kedalaman dibuat dengan slab gelap solid, sheen linear netral sangat tipis, dan bayangan netral rapat (`0 28px 44px -28px rgba(10,16,12,0.28)`).
+Tidak ada radial glow berwarna pada panel hasil; kedalaman dibuat dengan slab gelap solid, sheen linear netral sangat tipis, dan bayangan netral rapat.
 
 ## Tipografi
 
-- **Display:** Fraunces Variable (self-host `@fontsource-variable/fraunces/full.css`) — wordmark "Takar", h1, h2, angka skor, judul tier, judul dialog. Aksis opsz/SOFT membuat angka skor terasa seperti angka cetak.
+- **Display:** Fraunces Variable (self-host `@fontsource-variable/fraunces/full.css`) — wordmark "Takar", judul langkah, judul kartu, angka skor, judul dialog, judul tier.
 - **UI & data:** Geist Variable (self-host `@fontsource-variable/geist`) — label, tabel, input, tombol, catatan. Angka memakai `tnum` (tabular lining) agar kolom sejajar.
-- **Hierarki:** h1 28/30 px (Fraunces), h2 24/26 px, body 12,5–13,5 px, label minimum **12 px** (tidak ada teks <12 px di desktop), angka skor 82 px sebagai satu-satunya *display numeral* yang boleh keluar dari skala (ditandai `data-reveal="count"`).
+- **Hierarki:** brand 23 px, judul langkah `clamp(28–36 px)`, judul kartu 19 px, body 12–13,5 px, label minimum **12 px** (tidak ada teks <12 px di desktop), angka skor panel hasil `clamp(44–60 px)`, angka bonus `clamp(24–31 px)`.
 
 ## Layout
 
-- **Container:** `.shell` selebar maksimum 1248 px; di ≥1024 px lebarnya `min(100% - 176px, 1248px)` tanpa padding (margin 88–96 px kiri-kanan, simetris) sehingga garis konten semua bagian sejajar di x = 96/1344 pada 1440.
-- **Rail navigasi** (`PortalRail`, ≥1024 px): 76 px, `position: fixed`, latar `#1b231e`, logo tally 40 px berwarna terakota, tiga tujuan bagian (Hasil, Indikator, Skema) dengan tooltip dan indikator aktif (bar terakota di tepi kiri), pemisah, tombol tambah indikator, dan tombol cetak di bawah. Di <1024 px rail disembunyikan; aksi tetap tersedia di header dan panel.
-- **Workbench** (`main.shell.workbench`): grid dua kolom di ≥1024 px — ledger KPI + skema di kiri (1,92fr), panel hasil sticky di kanan (min 318 px, 1fr) — dan satu kolom (Hasil → Indikator → Skema) di bawahnya. Jarak antarsection 56 px di ponsel, 72 px di ≥768 px.
-- **Tabel ledger → kartu:** ≥1360 px: tabel 8 kolom dengan header kolom dan baris total; <1360 px: setiap baris menjadi kartu ledger 12-kolom (nama, satuan, bobot/target/realisasi, capaian + skor); <560 px: kartu lebih ringkas. Semua input memiliki label terlihat (header kolom / label kartu) dan `aria-labelledby` ke header kolom.
-- **Lembar cetak:** A4 portrait, margin 12–13 mm, kop cetak dua sisi, panel hasil putih bergaris, tabel penuh, skema tier tiga kolom, tanpa rail/tombol/animasi. PDF terverifikasi 1 halaman.
+- **Header sticky (`.topbar`):** brand tally + wordmark, **stepper tiga langkah** (`Master Data → Isi Sales → KPI & Insentif`) dengan nomor bulat dan chip jumlah (indikator di langkah 1, sales di langkah 2–3), indikator status sinkron, tombol Reset, Ringkasan, dan Cetak/PDF. Di <900 px stepper turun ke baris sendiri dengan label pendek; di <560 px label tombol aksi disembunyikan (ikon + aria-label tetap).
+- **Container:** `.shell` maks 1232 px dengan padding samping `clamp(16px, 4vw, 40px)`; latar kertas bertekstur halus.
+- **Langkah 1 — Master Data:** `.master-layout` dua kolom (`minmax(0,1fr) 312px`) di ≥1024 px: kiri berisi kartu pengaturan (grid 3 kolom: periode, batas maks, target bonus) dan kartu tabel indikator master; kanan sticky (`top: 84px`) berisi kartu skema insentif tiga tier + kartu catatan alur dengan tombol lanjut. Di <1024 px panel samping menjadi grid dua kolom di bawah konten; di <860 px satu kolom; di <374 px grid pengaturan satu kolom.
+- **Langkah 2 — Isi Sales:** `.work-split` grid `264px minmax(0,1fr)` di ≥1024 px: panel daftar sales sticky (chip jumlah, tombol Tambah, item sales dengan avatar inisial, skor · insentif, titik status, chevron) + kartu detail sales terpilih (nama serif editable, mini-stat Skor & Estimasi, hapus, tabel realisasi dengan capaian progress bar & skor, footer total). Di <1024 px daftar sales menjadi strip kartu horizontal scroll dan detail penuh di bawahnya. Banner peringatan bobot muncul dengan tautan "Perbaiki di Master Data".
+- **Langkah 3 — KPI & Insentif:** strip ringkasan tim 4 kolom (2 kolom di <860 px), lalu `.work-split` daftar sales + `ResultPanel` gelap horizontal (grid skor | bonus, rata di ponsel) dan kartu rincian KPI read-only.
+- **Tabel ledger → kartu:** di ≥720 px tabel penuh dengan header kolom (Master 5 kolom; realisasi/rincian 7 kolom) dan baris total. Di <720 px `thead` disembunyikan dan tiap baris menjadi kartu grid berlabel (`data-label` + `::before`), tombol hapus indikator di pojok kartu, footer total menjadi kartu ringkasan.
+- **Lembar cetak (`PrintSheet`):** disembunyikan di layar; saat `@media print` `.app-shell` disembunyikan dan `.print-sheet` tampil. A4 portrait, margin 12–13 mm, kop dua sisi (Takar · periode · nama sales / "Master Data"), empat kartu ringkasan (skor slab gelap), tabel KPI dengan capaian + catatan batas, total, skema tier tiga kolom, catatan pembulatan, footer. PDF terverifikasi 1 halaman untuk lembar sales maupun master.
 
 ## Komponen kunci
 
-- **ResultPanel** (`section#hasil`, `data-own data-signature`): slab gelap dengan label "Hasil evaluasi", konteks tim & pill periode, skor akhir besar, status tier, estimasi insentif, strip "Total bobot" berlatar lembut (tanpa garis), tombol **Salin ringkasan** solid krem, dan garis progres scroll 2 px di tepi atas panel (CSS `scroll()` timeline, hanya saat motion diizinkan).
-- **KpiTable** (`section#indikator`): heading + tombol Tambah, tabel/kartu, footer total dengan validasi bobot. Progress bar capaian memakai warna tier (hijau ≥100%, amber 85–<100%, bata <85%); label "dibatasi N%" muncul saat cap aktif.
-- **SchemeNotes** (`section#skema`): **penggaris tier** (`role="img"`, tiga zona berwarna: <85%, 85–<100%, ≥100% dengan skala 0–120% atau mengikuti batas maks) dengan penanda skor saat ini; tiga kartu tier (`<dl>`) dengan kartu aktif terangkat dan bar terakota; catatan disingkat + tombol **Buka ringkasan**.
-- **Status cloud:** indikator di header (ikon CloudCheck/CloudUpload/CloudOff + teks "Tersimpan di cloud", "Menyinkronkan…", "Tersimpan di perangkat") mengikuti sinkronisasi Neon lewat `/api/sheet`; dialog ringkasan menambah tombol "Salin tautan" (`?s=<id>`).
-- **SummaryDialog** (`SummaryDialog.tsx`, Radix Dialog via shadcn): judul serif, konteks tim · periode, narasi siap-bagikan, daftar fakta (kontribusi terbesar, capaian terendah), status salin `aria-live`, tombol Salin ringkasan & Cetak / PDF. Overlay digelapkan (`rgba(18,25,20,0.46)` + blur 3 px).
-- **Dialog reset** (AlertDialog): konfirmasi sebelum mengembalikan meta + 6 indikator contoh.
-- **Toast urungkan:** muncul 7 detik setelah penghapusan, dapat diakses keyboard.
-- **BrandMark:** tally mark 4 goresan + garis miring, dipakai di rail.
+- **Stepper** (`nav.stepper`): tab aktif kartu terangkat dengan nomor bulat terakota; `aria-current="step"`; klik langsung berpindah langkah.
+- **MasterStep** (`MasterStep.tsx`): kartu pengaturan dengan input garis-bawah (bukan kotak) + prefix `Rp` / suffix `%`; tabel KPI master dengan input editable per baris dan footer validasi total bobot (`Valid (100%)` hijau atau `Harus 100% · selisih …` amber). Indikator baru langsung fokus & terpilih.
+- **SalesStep** (`SalesStep.tsx`) + **PeopleList** (`PeopleList.tsx`): daftar sales di kiri, detail realisasi di kanan. Input realisasi tegas dengan garis bawah; progress bar tier (hijau ≥100%, amber 85–<100%, bata <85%); catatan "batas N%" saat cap aktif. Sales baru langsung fokus ke nama.
+- **KpiStep** (`KpiStep.tsx`) + **ResultPanel** (`ResultPanel.tsx`): strip ringkasan tim di atas; panel gelap per sales dengan eyebrow "Hasil evaluasi KPI", nama sales serif, pill periode, skor besar, status tag (optimal/sebagian/bawah), estimasi insentif, pill total bobot + badge Valid, dan tombol **Salin ringkasan** krem.
+- **SchemeNote** (`SchemeNote.tsx`): kartu skema insentif tiga tier (`<85%`, `85% – <100%`, `≥100%`) + catatan bobot 100% dan pembulatan.
+- **Dialog ringkasan** (`SummaryDialog.tsx`, Radix Dialog): judul serif, konteks sales · periode, narasi siap-bagikan, fakta kontribusi terbesar & capaian terendah, status salin `aria-live`, tombol Salin ringkasan, Salin tautan (`?s=<id>`), Cetak / PDF.
+- **Dialog reset** (AlertDialog): konfirmasi sebelum mengembalikan master + 2 sales contoh; reset mengembalikan langkah ke Master Data.
+- **Toast urungkan:** muncul 7 detik setelah penghapusan indikator/sales, memulihkan snapshot workspace utuh.
+- **BrandMark:** tally mark 4 goresan + garis miring, dipakai di header dan lembar cetak.
 
 ## Gerak
 
-- **Entrance hero:** tiga bagian panel hasil (baris skor, blok bonus, tombol salin) naik halus 7 px dalam 420 ms dengan stagger 70 ms; bagian KPI & skema menyusul saat muat (tanpa opacity 0 agar angka selalu terbaca).
-- **Progress scroll:** garis 2 px di tepi atas panel hasil mengisi mengikuti `scroll(root)` (`@supports (animation-timeline: scroll())`).
-- **Reduced motion:** semua animasi/transisi dipangkas ke 0,01 ms; elemen tetap terlihat (tanpa opacity 0).
-- **Cetak:** animasi dinonaktifkan, transform dinormalkan.
+- Transisi halus 120–160 ms pada hover/fokus/stepper; tanpa entrance opacity 0 agar angka selalu terbaca.
+- **Reduced motion:** semua animasi/transisi dipangkas ke 0,01 ms; `scrollIntoView` memakai `auto` saat reduced motion.
 
 ## Aksesibilitas
 
-- Struktur: skip link "Lewati ke konten utama" sebagai fokus pertama; h1 → h2 berurutan; setiap section memiliki heading atau label; tabel memakai `scope="col"` dan `caption` tersembunyi; label kolom terhubung lewat `aria-labelledby`; ikon dekoratif `aria-hidden`.
-- Fokus: cincin fokus 2 px terakota pada kontrol kustom & slab (outline transparan 2 px + box-shadow 2 px untuk input ledger, border + garis bawah terakota untuk meta strip, outline `#f4a58d` pada rail & tombol gelap). Tidak ada aturan yang menghapus outline tanpa pengganti.
+- Struktur: skip link "Lewati ke konten utama" sebagai fokus pertama; h1 (brand) → h2 (judul langkah) → h3 (kartu) berurutan; setiap section memiliki heading atau label; ikon dekoratif `aria-hidden`.
+- Fokus: cincin fokus 2 px terakota pada tombol, tab, input, link; input memakai garis bawah/ring terakota; outline `#f4a58d` pada kontrol di atas panel gelap. Tidak ada aturan yang menghapus outline tanpa pengganti.
 - Kontras: teks utama `#1c211d` di atas `#edf0e8` = 14,3:1; teks redup `#5c675d` = 5,3:1; teks panel `#f6f0e4`/`#b8bcb2` di atas `#1f2923` lolos AA; label ≥12 px di semua viewport.
+- Form: setiap input memiliki label terlihat atau `aria-label`; input realisasi memuat nama sales; progress bar memakai `role="progressbar"` + `aria-valuetext`.
 - Dialog: Radix Dialog/AlertDialog dengan focus trap, `Escape` menutup, judul & deskripsi terhubung.
-- Target sentuh: tombol header & rail ≥40–44 px; tombol hapus 36–40 px dengan area klik yang lapang.
+- Target sentuh: tombol header 40 px, tombol utama 42 px, input tabel 34 px dengan baris lapang; tombol hapus 34–38 px.
 
-## Catatan Taste / Impeccable
+## Verifikasi visual
 
-- **Impeccable detect** (file & URL 1440×900, 390×844): `[]` (0 temuan).
-- **Palet:** latar cream `#f4efe5` diganti sage `#edf0e8` untuk menghindari sinyal "cream AI"; semua teks kecil <12 px dinaikkan ke ≥12 px; copy footnote dipendekkan/dipindah.
-- **Taste consistency** (quick 1440/390): FAIL turun dari 50 → 1 (section-air akibat layout dua kolom, lihat waiver). Temuan yang diperbaiki nyata: heading h1 hierarki & line-box, tombol CTA hero yang dikenali (fill solid), `too-much-text` panel hasil (dipangkas ke ≤32 kata), hairline berlebih (strip bobot tanpa border, divider dihapus, border meta band dihapus), `card-visual` & border section (section `data-own`), `container-edges` (container query `.wrap` + `display: contents` pada `#root`), motion (entrance + scroll progress).
-- **Waiver** (`.taste-skill/waivers.json`, 4 entri): satu untuk `section-air` (panel hasil & ledger berdampingan dalam grid dua kolom), tiga untuk `copy-notes`/`brief-ask`/`signature-notes` (Takar adalah alat internal, bukan landing page; fakta & asumsi produk dicatat di `PRODUCT.md`, bukan copy notes pemasaran).
-- **Lain-lain:** axe-core 0 pelanggaran (5 skenario), E2E 18/18, unit test 10/10, build & typecheck lulus, print 1 halaman.
+- Screenshot nyata 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah (18 gambar) diperiksa; tanpa overflow horizontal; font self-host termuat.
+- axe-core (WCAG 2.0/2.1/2.2 A/AA): 0 pelanggaran pada 9 skenario (desktop/mobile ketiga langkah, dialog reset, dialog ringkasan desktop/mobile).
+- Cetak: PDF 1 halaman untuk lembar sales (Andi Pratama) dan lembar master tanpa sales.
 
 ## Berkas terkait
 
-- `src/index.css` — implementasi token, layout, komponen, cetak.
+- `src/index.css` — implementasi token, layout, komponen, tabel responsif, cetak A4.
 - `src/components/takar/*` — komponen khas Takar.
-- `PRODUCT.md` — kebenaran produk, rumus, asumsi.
+- `PRODUCT.md` — kebenaran produk, alur, model data, rumus, asumsi.
 - `README.md` — cara menjalankan, fitur, verifikasi.

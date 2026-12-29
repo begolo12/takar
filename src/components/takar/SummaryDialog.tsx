@@ -9,17 +9,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import {
-  buildSummaryFacts,
-  buildSummaryNarrative,
-  copyToClipboard,
-} from '@/lib/summary'
-import type { SheetComputation, SheetState } from '@/lib/kpi'
+import { buildSummaryFacts, buildSummaryNarrative, copyToClipboard } from '@/lib/summary'
+import type { SheetComputation } from '@/lib/kpi'
 
 type SummaryDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  sheet: SheetState
+  personName: string
+  period: string
+  kpiNames: string[]
   computed: SheetComputation
   onPrint: () => void
   shareUrl?: string | null
@@ -28,7 +26,9 @@ type SummaryDialogProps = {
 export function SummaryDialog({
   open,
   onOpenChange,
-  sheet,
+  personName,
+  period,
+  kpiNames,
   computed,
   onPrint,
   shareUrl,
@@ -43,10 +43,11 @@ export function SummaryDialog({
     }
   }, [])
 
-  const narrative = buildSummaryNarrative(sheet, computed)
-  const facts = buildSummaryFacts(sheet, computed)
-  const team = sheet.meta.salesName.trim() || 'Tanpa nama tim'
-  const period = sheet.meta.period.trim() || '—'
+  const target = { personName, period, kpiNames }
+  const narrative = buildSummaryNarrative(target, computed)
+  const facts = buildSummaryFacts(target, computed)
+  const person = personName.trim() || 'Sales tanpa nama'
+  const periodLabel = period.trim() || '—'
 
   const flash = (kind: 'copy' | 'link', ok: boolean) => {
     if (kind === 'copy') {
@@ -116,11 +117,11 @@ export function SummaryDialog({
           </div>
 
           <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-none text-ink-mute">
-            <span className="font-medium text-ink-soft">{team}</span>
+            <span className="font-medium text-ink-soft">{person}</span>
             <span aria-hidden="true" className="text-line-strong">
               ·
             </span>
-            <span className="tnum">{period}</span>
+            <span className="tnum">{periodLabel}</span>
           </p>
 
           <DialogDescription className="mt-4 text-pretty text-[13.5px] leading-[1.68] text-ink-soft">

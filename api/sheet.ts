@@ -1,12 +1,25 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { neon } from '@neondatabase/serverless'
-import { isValidSheet, MAX_KPIS } from '../src/lib/kpi.ts'
+import {
+  isValidLegacySheet,
+  isValidWorkspace,
+  migrateLegacySheet,
+  MAX_KPIS,
+  MAX_SALES,
+  type Workspace,
+} from '../src/lib/kpi.ts'
 
 const SHEET_ID_PATTERN = /^[a-z0-9]{8,32}$/
-const MAX_PAYLOAD_CHARS = 64 * 1024
+const MAX_PAYLOAD_CHARS = 128 * 1024
 
 function normalizeId(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+}
+
+function readWorkspace(payload: unknown): Workspace | null {
+  if (isValidWorkspace(payload)) return payload
+  if (isValidLegacySheet(payload)) return migrateLegacySheet(payload)
+  return null
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -32,13 +45,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return
       }
       const row = rows[0]
-      if (!isValidSheet(row.payload)) {
+      const workspace = readWorkspace(row.payload)
+      if (!workspace) {
         res.status(500).json({ error: 'corrupt_payload' })
         return
       }
       res.status(200).json({
         id,
-        sheet: row.payload,
+        workspace,
         updatedAt: new Date(row.updated_at).toISOString(),
       })
     } catch (error) {
@@ -61,17 +75,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.status(400).json({ error: 'invalid_body' })
       return
     }
-    const record = body as { id?: unknown; sheet?: unknown }
+    const record = body as { id?: unknown; workspace?: unknown; sheet?: unknown }
     const id = normalizeId(record.id)
     if (!SHEET_ID_PATTERN.test(id)) {
       res.status(400).json({ error: 'invalid_id' })
       return
     }
-    if (!isValidSheet(record.sheet)) {
-      res.status(400).json({ error: 'invalid_sheet', maxKpis: MAX_KPIS })
+    const incoming = readWorkspace(record.workspace ?? record.sheet)
+    if (!incoming) {
+      res.status(400).json({ error: 'invalid_workspace', maxKpis: MAX_KPIS, maxSales: MAX_SALES })
       return
     }
-    const payload = JSON.stringify(record.sheet)
+    const payload = JSON.stringify(incoming)
     if (payload.length > MAX_PAYLOAD_CHARS) {
       res.status(413).json({ error: 'payload_too_large' })
       return

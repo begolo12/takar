@@ -4,12 +4,17 @@ import {
   formatRupiah,
   formatWeightDelta,
   type SheetComputation,
-  type SheetState,
-} from '@/lib/kpi'
+} from './kpi.ts'
 
 export type SummaryFact = {
   label: string
   value: string
+}
+
+export type SummaryTarget = {
+  personName: string
+  period: string
+  kpiNames: string[]
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -38,24 +43,24 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function buildSummaryNarrative(sheet: SheetState, computed: SheetComputation): string {
-  const team = sheet.meta.salesName.trim() || 'Tim tanpa nama'
-  const period = sheet.meta.period.trim() || 'periode ini'
+export function buildSummaryNarrative(target: SummaryTarget, computed: SheetComputation): string {
+  const person = target.personName.trim() || 'Sales tanpa nama'
+  const period = target.period.trim() || 'periode ini'
   const opening =
-    sheet.kpis.length === 0
-      ? `Belum ada indikator yang diisi untuk ${team} (${period}).`
-      : `Evaluasi ${team} untuk ${period} mencatat skor akhir KPI ${formatPercent(computed.finalScore, 1)} dengan status ${computed.statusLabel} dan estimasi insentif ${formatRupiah(computed.bonusAmount)} dari target bonus ${formatRupiah(computed.baseBonus)}.`
+    target.kpiNames.length === 0
+      ? `Belum ada indikator yang diisi untuk ${person} (${period}).`
+      : `Evaluasi ${person} untuk ${period} mencatat skor akhir KPI ${formatPercent(computed.finalScore, 1)} dengan status ${computed.statusLabel} dan estimasi insentif ${formatRupiah(computed.bonusAmount)} dari target bonus ${formatRupiah(computed.baseBonus)}.`
   const weightLine = computed.weightValid
     ? `Total bobot indikator ${formatNumberId(computed.totalWeight)}% dan sudah valid.`
-    : `Total bobot indikator saat ini ${formatNumberId(computed.totalWeight)}% (selisih ${formatWeightDelta(computed.weightDelta)}) — perbaiki ke 100% sebelum ringkasan difinalkan.`
+    : `Total bobot indikator saat ini ${formatNumberId(computed.totalWeight)}% (selisih ${formatWeightDelta(computed.weightDelta)}) — perbaiki bobot master ke 100% sebelum ringkasan difinalkan.`
   return `${opening} ${weightLine}`
 }
 
-export function buildSummaryFacts(sheet: SheetState, computed: SheetComputation): SummaryFact[] {
-  if (sheet.kpis.length === 0) return []
+export function buildSummaryFacts(target: SummaryTarget, computed: SheetComputation): SummaryFact[] {
+  if (target.kpiNames.length === 0) return []
   const rows = computed.rows.map((row, index) => ({
     row,
-    name: sheet.kpis[index]?.name.trim() || 'Tanpa nama',
+    name: target.kpiNames[index]?.trim() || 'Tanpa nama',
   }))
   const facts: SummaryFact[] = []
 

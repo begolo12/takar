@@ -1,11 +1,16 @@
-import { isValidSheet, type SheetState } from './kpi.ts'
+import {
+  isValidLegacySheet,
+  isValidWorkspace,
+  migrateLegacySheet,
+  type Workspace,
+} from './kpi.ts'
 
 export const SHEET_ID_PATTERN = /^[a-z0-9]{8,32}$/
 export const SYNC_DEBOUNCE_MS = 700
 
 export type CloudSheet = {
   id: string
-  sheet: SheetState
+  workspace: Workspace
   updatedAt: string
 }
 
@@ -47,13 +52,19 @@ export async function fetchCloudSheet(id: string): Promise<FetchCloudResult> {
     if (res.status === 404) return { status: 'not_found' }
     const type = res.headers.get('content-type') ?? ''
     if (!res.ok || !type.includes('application/json')) return { status: 'unavailable' }
-    const body = (await res.json()) as { sheet?: unknown; updatedAt?: unknown }
-    if (!isValidSheet(body.sheet)) return { status: 'unavailable' }
+    const body = (await res.json()) as { workspace?: unknown; sheet?: unknown; updatedAt?: unknown }
+    let workspace: Workspace | null = null
+    if (isValidWorkspace(body.workspace)) {
+      workspace = body.workspace
+    } else if (isValidLegacySheet(body.sheet)) {
+      workspace = migrateLegacySheet(body.sheet)
+    }
+    if (!workspace) return { status: 'unavailable' }
     return {
       status: 'ok',
       data: {
         id,
-        sheet: body.sheet,
+        workspace,
         updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt : '',
       },
     }
@@ -62,18 +73,25 @@ export async function fetchCloudSheet(id: string): Promise<FetchCloudResult> {
   }
 }
 
-export async function saveCloudSheet(id: string, sheet: SheetState): Promise<SaveCloudResult> {
-  if (!SHEET_ID_PATTERN.test(id) || !isValidSheet(sheet)) return { ok: false, reason: 'rejected' }
+export async function saveCloudSheet(id: string, workspace: Workspace): Promise<SaveCloudResult> {
+  if (!SHEET_ID_PATTERN.test(id) || !isValidWorkspace(workspace)) {
+    return { ok: false, reason: 'rejected' }
+  }
   try {
     const res = await fetch('/api/sheet', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ id, sheet }),
+      body: JSON.stringify({ id, workspace }),
     })
     const type = res.headers.get('content-type') ?? ''
     if (!type.includes('application/json')) return { ok: false, reason: 'unavailable' }
     const body = (await res.json()) as { updatedAt?: unknown }
-    if (!res.ok) return { ok: false, reason: res.status === 400 || res.status === 413 ? 'rejected' : 'unavailable' }
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: res.status === 400 || res.status === 413 ? 'rejected' : 'unavailable',
+      }
+    }
     if (typeof body.updatedAt !== 'string') return { ok: false, reason: 'unavailable' }
     return { ok: true, updatedAt: body.updatedAt }
   } catch {
