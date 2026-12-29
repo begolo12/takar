@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { neon } from '@neondatabase/serverless'
-import { isValidSheet, MAX_KPIS } from '../src/lib/kpi'
+import { isValidSheet, MAX_KPIS } from '../src/lib/kpi.ts'
 
 const SHEET_ID_PATTERN = /^[a-z0-9]{8,32}$/
 const MAX_PAYLOAD_CHARS = 64 * 1024
