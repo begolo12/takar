@@ -1,6 +1,6 @@
-# Takar — Kalkulator KPI & Insentif Sales
+# KPI Sales Calculator — Kalkulator KPI & Insentif Sales
 
-Takar adalah kalkulator KPI dan insentif sales berbahasa Indonesia untuk manajer penjualan B2B. Alurnya tiga langkah dalam satu halaman kerja:
+KPI Sales Calculator adalah kalkulator KPI dan insentif sales berbahasa Indonesia untuk manajer penjualan B2B. Alurnya tiga langkah dalam satu halaman kerja:
 
 1. **Master Data** — atur periode, batas maksimum skor, target bonus, lalu susun indikator KPI (nama, satuan, bobot, target) sekali saja untuk semua sales.
 2. **Isi Sales** — tambah daftar sales per orang, lalu isi realisasi tiap indikator; skor dan estimasi insentif dihitung langsung saat mengetik.
@@ -10,7 +10,7 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 
 ## Publikasi
 
-- **Aplikasi live:** <https://takar-mu.vercel.app>
+- **Aplikasi live:** <https://takar-mu.vercel.app> (alamat deploy Vercel yang sudah berjalan; nama aplikasi di web adalah KPI Sales Calculator)
 - **Repositori:** <https://github.com/begolo12/takar>
 - **Hosting:** Vercel (Vite static build + Vercel Functions di `api/`) dengan database Neon Postgres project `takar` region Singapura `aws-ap-southeast-1` (connection pooling). Variabel `DATABASE_URL` disimpan sebagai Secret di Production/Preview Vercel dan tidak pernah di-commit.
 - **Deploy ulang:** push ke branch `main` (terhubung ke Vercel) atau jalankan `vercel --prod` dari direktori proyek. Setelah clone baru, jalankan `vercel link`, `vercel env pull`, dan `npm run db:init`.
@@ -24,9 +24,9 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 - **KPI & Insentif per orang (langkah 3):** strip ringkasan tim (total sales, rata-rata skor, total estimasi insentif, status bobot master), daftar sales, panel hasil gelap horizontal per sales (skor akhir, status tier, estimasi insentif, status validitas bobot, tombol **Salin ringkasan**), dan tabel rincian KPI read-only.
 - **Dialog ringkasan evaluasi:** narasi siap-bagikan untuk sales terpilih (skor, status, bonus, validitas bobot), fakta kontribusi skor terbesar & capaian terendah, salin ringkasan, **salin tautan lembar cloud** (`?s=<id>`), dan cetak/PDF.
 - **Tambah, hapus, urungkan, reset:** indikator/sales baru langsung fokus; hapus indikator ikut memangkas realisasi semua sales; hapus memunculkan toast "Urungkan" selama 7 detik yang memulihkan seluruh workspace; reset ke template standar (master + 2 sales contoh) selalu lewat dialog konfirmasi dan kembali ke langkah Master Data.
-- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`takar.workspace.v2`; data lama `takar.sheet.v1` dimigrasikan otomatis menjadi workspace v2 dengan satu sales) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) pada perubahan pertama sehingga tautan bisa dibagikan/dibuka di perangkat lain. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
+- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`kpi-sales-calculator.workspace.v2`; data lama `takar.workspace.v2` dan `takar.sheet.v1` dibaca otomatis dan dimigrasikan menjadi workspace v2) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) pada perubahan pertama sehingga tautan bisa dibagikan/dibuka di perangkat lain. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
 - **Indikator status sinkron:** "Tersimpan di cloud" (Neon), "Menyinkronkan…", "Memuat dari cloud…", atau "Tersimpan di perangkat" saat offline/fallback.
-- **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop Takar + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, batas maks), tabel KPI, skema tier tiga kolom, dan catatan. Tanpa sales, lembar mencetak ringkasan master + daftar indikator.
+- **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop KPI Sales Calculator + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, batas maks), tabel KPI, skema tier tiga kolom, dan catatan. Tanpa sales, lembar mencetak ringkasan master + daftar indikator.
 - **Responsif & aksesibel:** layout kompak — dua kolom (master + panel samping) di ≥1024 px, daftar sales menjadi strip horizontal di <1024 px, tabel berubah menjadi kartu berlabel di <720 px. Target WCAG 2.2 AA (axe-core 0 pelanggaran), focus ring terlihat, skip link, heading `h1` → `h2`, dan dukungan `prefers-reduced-motion`.
 
 ## Tiket cepat
@@ -62,7 +62,7 @@ type Workspace = {
 
 - Bobot, target, dan satuan hanya ada di `master.kpis`; realisasi (`actuals`) disimpan per sales dengan kunci `kpiId`.
 - Komputasi: `computeKpis(master, items)` menghitung baris + skor akhir; `computePerson(master, sales)` dan `computeWorkspace(workspace)` menghasilkan hasil per sales, total sales, rata-rata skor, dan total estimasi insentif; `masterWeightValid(kpis)` memvalidasi total bobot.
-- Migrasi: payload v1 (`takar.sheet.v1` atau field `sheet` dari API lama) diubah menjadi workspace v2 dengan satu sales bernama `meta.salesName` dan realisasi dari tiap baris KPI.
+- Migrasi: payload v1 (`takar.sheet.v1` atau field `sheet` dari API lama) diubah menjadi workspace v2 dengan satu sales bernama `meta.salesName` dan realisasi dari tiap baris KPI. Data localStorage lama `takar.workspace.v2` juga dibaca sebagai fallback.
 - Batas: maksimum 100 indikator (master) dan 50 sales per workspace.
 
 ## Database Neon (Singapura) & API
@@ -109,7 +109,7 @@ src/
   index.css                   Token palet sage, layout kompak, stepper, tabel/kartu responsif, lembar cetak A4
   main.tsx                    Entry React
   components/
-    takar/
+    kpi/
       BrandMark.tsx           Tally mark SVG
       MasterStep.tsx          Langkah 1: pengaturan evaluasi + tabel KPI master
       SalesStep.tsx           Langkah 2: panel daftar sales + detail realisasi sales terpilih
@@ -138,20 +138,20 @@ scripts/
 
 ## Cetak / PDF
 
-Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`. Saat `@media print`, `.app-shell` disembunyikan dan `PrintSheet` ditampilkan; `@page size: A4 portrait` dengan margin 12–13 mm. Lembar memuat kop Takar (periode + nama sales), empat kartu ringkasan, tabel indikator dengan capaian & skor, total, skema insentif tiga kolom, dan catatan pembulatan. Verifikasi terakhir: 1 halaman untuk lembar sales terpilih maupun lembar master tanpa sales.
+Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`. Saat `@media print`, `.app-shell` disembunyikan dan `PrintSheet` ditampilkan; `@page size: A4 portrait` dengan margin 12–13 mm. Lembar memuat kop KPI Sales Calculator (periode + nama sales), empat kartu ringkasan, tabel indikator dengan capaian & skor, total, skema insentif tiga kolom, dan catatan pembulatan. Verifikasi terakhir: 1 halaman untuk lembar sales terpilih maupun lembar master tanpa sales.
 
 ## Aksesibilitas & verifikasi
 
 - **Unit test:** 26/26 lulus (`npm test`) — rumus KPI v2 & data contoh (Andi 93,87% / Rp 4.693.333, Sari 107,63% / Rp 5.381.667, rata-rata 100,75%), cap batas maks, tier & pembulatan, bobot tidak valid, target 0/negatif, parse angka desimal koma, migrasi v1→v2, validasi workspace (batas 101 KPI / 51 sales, id ganda, realisasi yatim), helper cloud (fetch workspace v2, migrasi payload v1 API, tolak payload invalid tanpa jaringan), dan narasi/fakta ringkasan.
 - **E2E browser (Puppeteer, Chrome) lokal, mock API `/api/sheet`:** 7/7 skenario lulus — default master + validasi bobot + sinkronisasi cloud PUT/URL `?s=`, tambah/hapus/urungkan indikator (realisasi sales ikut kembali), isi sales per orang (pilih, edit realisasi, tambah, rename, hapus, urungkan), KPI per orang + ringkasan + salin ringkasan/tautan, persistensi localStorage + migrasi data v1 lama, muat `?s=` dari cloud + autosave + reload, state kosong + dialog reset.
-- **Deploy live Vercel + Neon (commit `79eeccd`, deploy production Ready):** API live `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`; `PUT /api/sheet` payload `workspace` v2 → 200; `GET /api/sheet?id=` mengembalikan workspace yang sama; `PUT` payload `sheet` v1 lama → 200 dan `GET` memigrasikannya ke workspace v2 (satu sales); workspace invalid → 400 `invalid_workspace`; id tidak ada → 404. E2E browser live: muat default langkah Master (6 indikator, "Tersimpan di perangkat"), edit periode → autosave cloud + URL `?s=` + "Tersimpan di cloud", langkah Isi Sales menampilkan Andi 93,9% / Rp 4.693.333, tambah sales + realisasi, langkah KPI menampilkan hasil sales baru, dialog ringkasan punya "Salin tautan", buka `?s=` di konteks browser baru (localStorage kosong) memuat periode + 3 sales dan mengisi `takar.workspace.v2`, edit realisasi Andi di konteks kedua (480 → skor 95,47) tersimpan cloud dan terbaca setelah reload konteks pertama. Baris uji Neon dibersihkan setelah verifikasi (0 baris).
+- **Deploy live Vercel + Neon (commit `79eeccd`, deploy production Ready):** API live `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`; `PUT /api/sheet` payload `workspace` v2 → 200; `GET /api/sheet?id=` mengembalikan workspace yang sama; `PUT` payload `sheet` v1 lama → 200 dan `GET` memigrasikannya ke workspace v2 (satu sales); workspace invalid → 400 `invalid_workspace`; id tidak ada → 404. E2E browser live: muat default langkah Master (6 indikator, "Tersimpan di perangkat"), edit periode → autosave cloud + URL `?s=` + "Tersimpan di cloud", langkah Isi Sales menampilkan Andi 93,9% / Rp 4.693.333, tambah sales + realisasi, langkah KPI menampilkan hasil sales baru, dialog ringkasan punya "Salin tautan", buka `?s=` di konteks browser baru (localStorage kosong) memuat periode + 3 sales dan mengisi `kpi-sales-calculator.workspace.v2`, edit realisasi Andi di konteks kedua (480 → skor 95,47) tersimpan cloud dan terbaca setelah reload konteks pertama. Baris uji Neon dibersihkan setelah verifikasi (0 baris).
 - **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada 9 skenario (desktop 1440 & mobile 390 untuk ketiga langkah, dialog reset, dialog ringkasan desktop & mobile).
 - **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah tanpa overflow horizontal.
 - **Build & lint:** `npm run build` dan `npm run typecheck` lulus; `npm run lint` hanya menyisakan 1 peringatan upstream shadcn di `src/components/ui/button.tsx` (`react/only-export-components`).
 
 ## Asumsi & batasan
 
-- Nama "Takar" adalah working title untuk prototipe; tidak ada logo/merek perusahaan yang diberikan.
+- Nama aplikasi yang tampil di UI adalah **KPI Sales Calculator** (bukan Takar/Takar Mu); identitas infrastruktur lama (repo GitHub, project Vercel/Neon `takar`, tabel `takar_sheets`, domain `takar-mu.vercel.app`) dipertahankan agar tautan live dan data yang sudah ada tetap berjalan.
 - Data lembar disimpan di browser perangkat pengguna dan di Neon Postgres (Singapura) melalui `/api/sheet`; tidak ada akun/autentikasi sehingga keamanan bergantung pada ID tautan acak yang sulit ditebak (jangan simpan data rahasia di lembar ini).
 - Perhitungan mengikuti template asli, termasuk pembulatan Rupiah ke terdekat dan pembatasan capaian pada batas maks.
 - Bukan pengganti sistem HR/payroll: estimasi insentif bersifat simulasi untuk rapat, bukan pembayaran final.

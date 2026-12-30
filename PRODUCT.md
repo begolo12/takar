@@ -1,8 +1,8 @@
-# PRODUCT.md — Takar
+# PRODUCT.md — KPI Sales Calculator
 
 ## Product truth
 
-**Takar** adalah kalkulator KPI dan insentif sales untuk manajer penjualan B2B di Indonesia. Satu halaman kerja dengan alur tiga langkah yang mengikuti cara kerja nyata: **Master Data dulu → isi sales per orang → buat KPI & insentif per orang**. Menggantikan template spreadsheet/HTML statis untuk rapat penentuan skema, bobot, target, dan evaluasi performa penjualan.
+**KPI Sales Calculator** adalah kalkulator KPI dan insentif sales untuk manajer penjualan B2B di Indonesia. Satu halaman kerja dengan alur tiga langkah yang mengikuti cara kerja nyata: **Master Data dulu → isi sales per orang → buat KPI & insentif per orang**. Menggantikan template spreadsheet/HTML statis untuk rapat penentuan skema, bobot, target, dan evaluasi performa penjualan.
 
 ## Primary user and situation
 
@@ -17,7 +17,7 @@
 - Ringkasan tim: total sales, rata-rata skor, total estimasi insentif, status validitas bobot master.
 - Validasi total bobot 100% dengan peringatan selisih dan tautan perbaikan antar-langkah; skema insentif tiga tier selalu terlihat sebagai acuan saat menyusun bobot/target.
 - Simulasi skenario ("apa jika realisasi naik/turun") tanpa merusak data rapat karena ada reset ke template standar.
-- Penyimpanan otomatis di perangkat (localStorage `takar.workspace.v2`) + sinkronisasi cloud ke Neon Postgres (project `takar`, region Singapura `aws-ap-southeast-1`) lewat `/api/sheet`; lembar dapat dibuka ulang lewat tautan `?s=<id>`, dengan fallback lokal saat cloud tidak tersedia.
+- Penyimpanan otomatis di perangkat (localStorage `kpi-sales-calculator.workspace.v2`, fallback `takar.workspace.v2`/`takar.sheet.v1`) + sinkronisasi cloud ke Neon Postgres (project `takar`, region Singapura `aws-ap-southeast-1`) lewat `/api/sheet`; lembar dapat dibuka ulang lewat tautan `?s=<id>`, dengan fallback lokal saat cloud tidak tersedia.
 - Output cetak A4 yang bersih (satu halaman) per sales terpilih atau lembar master.
 - Ringkasan evaluasi siap-bagikan: dialog berisi narasi skor/status/insentif sales terpilih, kontribusi terbesar, capaian terendah, salin ke papan klip, salin tautan lembar, dan aksi cetak.
 
@@ -42,7 +42,7 @@ type Workspace = {
 }
 ```
 
-Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otomatis menjadi workspace v2 dengan satu sales bernama `meta.salesName`. Batas: 100 indikator master, 50 sales, payload cloud ≤128 KB.
+Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otomatis menjadi workspace v2 dengan satu sales bernama `meta.salesName`; data `takar.workspace.v2` juga dibaca sebagai fallback. Batas: 100 indikator master, 50 sales, payload cloud ≤128 KB.
 
 ## Core rules (from the provided template)
 
@@ -71,13 +71,13 @@ Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otom
 - **Model keamanan cloud:** tanpa login; ID lembar acak 13 karakter (≈62 bit) berfungsi sebagai kunci tautan. Validasi server ketat (`isValidWorkspace`, maks 100 KPI, 50 sales, payload ≤128 KB). Jangan gunakan untuk data rahasia.
 - **Bukan halaman pemasaran:** tidak ada landing page, copy notes pemasaran, atau alur onboarding; semua teks berorientasi tugas (lihat DESIGN.md).
 - **Tidak termasuk:** login/akun, kontrol akses per pengguna, realtime multi-pengguna, integrasi CRM/ERP, ekspor spreadsheet, atau klaim bisnis di luar skema yang diberikan.
-- **Asumsi (karena brief tidak menentukan):** nama produk "Takar" dipilih sebagai working title; aplikasi dibangun sebagai SPA React + Vite + Tailwind v4 + shadcn/ui dengan Vercel Functions + Neon Postgres (Singapura); tidak ada data tim nyata yang disediakan.
+- **Asumsi (karena brief tidak menentukan):** nama produk yang tampil di web adalah "KPI Sales Calculator" sesuai permintaan pengguna; aplikasi dibangun sebagai SPA React + Vite + Tailwind v4 + shadcn/ui dengan Vercel Functions + Neon Postgres (Singapura); tidak ada data tim nyata yang disediakan.
 
 ## Evidence and constraints
 
 - Sumber kebenaran fungsi: file template HTML yang dilampirkan pengguna ("Kalkulator & Pembuat KPI Sales"); rumus KPI/insentif dipertahankan identik.
 - Bahasa antarmuka: Indonesia; format Rupiah `id-ID`.
-- Tidak ada merek, logo, atau aset perusahaan yang diberikan; wordmark "Takar" dibuat untuk prototipe ini.
+- Tidak ada merek, logo, atau aset perusahaan yang diberikan; wordmark "KPI Sales Calculator" dan tally mark sederhana dibuat untuk aplikasi ini.
 - Aksesibilitas: target WCAG AA, fokus keyboard terlihat, kontrol berlabel, kontras teks ≥4.5:1 untuk teks normal.
 
 ## Platform

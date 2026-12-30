@@ -35,7 +35,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
         <div className="print-brand">
           <TallyMark className="print-brand__mark" />
           <div>
-            <div className="print-brand__name">Takar</div>
+            <div className="print-brand__name">KPI Sales Calculator</div>
             <div className="print-brand__sub">Lembar evaluasi KPI &amp; insentif sales</div>
           </div>
         </div>
@@ -186,7 +186,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
       </section>
 
       <footer className="print-foot">
-        Dicetak dari Takar — kalkulator KPI &amp; insentif sales
+        Dicetak dari KPI Sales Calculator — kalkulator KPI &amp; insentif sales
       </footer>
     </div>
   )

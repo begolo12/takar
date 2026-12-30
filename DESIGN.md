@@ -1,10 +1,10 @@
-# DESIGN.md — Takar
+# DESIGN.md — KPI Sales Calculator
 
-Dokumen ini mencatat keputusan visual final arah **Takar** setelah perombakan alur tiga langkah yang lebih intuitif dan compact.
+Dokumen ini mencatat keputusan visual final arah **KPI Sales Calculator** setelah perombakan alur tiga langkah yang lebih intuitif dan compact.
 
 ## Arah visual
 
-**Meja kerja ledger editorial-keuangan yang ringkas.** Takar terasa seperti lembar kerja akuntan yang tenang: kertas sage pucat bergaris halus, tipografi serif display untuk judul dan angka utama, data tabular sans untuk angka, satu panel hasil gelap sebagai fokus di langkah KPI, dan stepper di header sebagai tulang punggung alur kerja. Tidak ada gradien dekoratif, glow ungu, kartu kaca, atau ornamen AI generik.
+**Meja kerja ledger editorial-keuangan yang ringkas.** KPI Sales Calculator terasa seperti lembar kerja akuntan yang tenang: kertas sage pucat bergaris halus, tipografi serif display untuk judul dan angka utama, data tabular sans untuk angka, satu panel hasil gelap sebagai fokus di langkah KPI, dan stepper di header sebagai tulang punggung alur kerja. Tidak ada gradien dekoratif, glow ungu, kartu kaca, atau ornamen AI generik.
 
 Kata kunci: tenang, presisi, hangat, terurut, dapat diaudit.
 
@@ -29,9 +29,9 @@ Tidak ada radial glow berwarna pada panel hasil; kedalaman dibuat dengan slab ge
 
 ## Tipografi
 
-- **Display:** Fraunces Variable (self-host `@fontsource-variable/fraunces/full.css`) — wordmark "Takar", judul langkah, judul kartu, angka skor, judul dialog, judul tier.
+- **Display:** Fraunces Variable (self-host `@fontsource-variable/fraunces/full.css`) — wordmark "KPI Sales Calculator" (dua baris kompak di header), judul langkah, judul kartu, angka skor, judul dialog, judul tier.
 - **UI & data:** Geist Variable (self-host `@fontsource-variable/geist`) — label, tabel, input, tombol, catatan. Angka memakai `tnum` (tabular lining) agar kolom sejajar.
-- **Hierarki:** brand 23 px, judul langkah `clamp(28–36 px)`, judul kartu 19 px, body 12–13,5 px, label minimum **12 px** (tidak ada teks <12 px di desktop), angka skor panel hasil `clamp(44–60 px)`, angka bonus `clamp(24–31 px)`.
+- **Hierarki:** brand 19 px dua baris, judul langkah `clamp(28–36 px)`, judul kartu 19 px, body 12–13,5 px, label minimum **12 px** (tidak ada teks <12 px di desktop), angka skor panel hasil `clamp(44–60 px)`, angka bonus `clamp(24–31 px)`.
 
 ## Layout
 
@@ -41,7 +41,7 @@ Tidak ada radial glow berwarna pada panel hasil; kedalaman dibuat dengan slab ge
 - **Langkah 2 — Isi Sales:** `.work-split` grid `264px minmax(0,1fr)` di ≥1024 px: panel daftar sales sticky (chip jumlah, tombol Tambah, item sales dengan avatar inisial, skor · insentif, titik status, chevron) + kartu detail sales terpilih (nama serif editable, mini-stat Skor & Estimasi, hapus, tabel realisasi dengan capaian progress bar & skor, footer total). Di <1024 px daftar sales menjadi strip kartu horizontal scroll dan detail penuh di bawahnya. Banner peringatan bobot muncul dengan tautan "Perbaiki di Master Data".
 - **Langkah 3 — KPI & Insentif:** strip ringkasan tim 4 kolom (2 kolom di <860 px), lalu `.work-split` daftar sales + `ResultPanel` gelap horizontal (grid skor | bonus, rata di ponsel) dan kartu rincian KPI read-only.
 - **Tabel ledger → kartu:** di ≥720 px tabel penuh dengan header kolom (Master 5 kolom; realisasi/rincian 7 kolom) dan baris total. Di <720 px `thead` disembunyikan dan tiap baris menjadi kartu grid berlabel (`data-label` + `::before`), tombol hapus indikator di pojok kartu, footer total menjadi kartu ringkasan.
-- **Lembar cetak (`PrintSheet`):** disembunyikan di layar; saat `@media print` `.app-shell` disembunyikan dan `.print-sheet` tampil. A4 portrait, margin 12–13 mm, kop dua sisi (Takar · periode · nama sales / "Master Data"), empat kartu ringkasan (skor slab gelap), tabel KPI dengan capaian + catatan batas, total, skema tier tiga kolom, catatan pembulatan, footer. PDF terverifikasi 1 halaman untuk lembar sales maupun master.
+- **Lembar cetak (`PrintSheet`):** disembunyikan di layar; saat `@media print` `.app-shell` disembunyikan dan `.print-sheet` tampil. A4 portrait, margin 12–13 mm, kop dua sisi (KPI Sales Calculator · periode · nama sales / "Master Data"), empat kartu ringkasan (skor slab gelap), tabel KPI dengan capaian + catatan batas, total, skema tier tiga kolom, catatan pembulatan, footer. PDF terverifikasi 1 halaman untuk lembar sales maupun master.
 
 ## Komponen kunci
 
@@ -78,6 +78,6 @@ Tidak ada radial glow berwarna pada panel hasil; kedalaman dibuat dengan slab ge
 ## Berkas terkait
 
 - `src/index.css` — implementasi token, layout, komponen, tabel responsif, cetak A4.
-- `src/components/takar/*` — komponen khas Takar.
+- `src/components/kpi/*` — komponen khas KPI Sales Calculator.
 - `PRODUCT.md` — kebenaran produk, alur, model data, rumus, asumsi.
 - `README.md` — cara menjalankan, fitur, verifikasi.

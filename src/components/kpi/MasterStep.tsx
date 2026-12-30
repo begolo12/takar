@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import {
+  MAX_KPIS,
   effectiveCapMax,
   formatNumberId,
   formatRupiahInput,
@@ -34,6 +35,7 @@ type MasterStepProps = {
   master: WorkspaceMaster
   salesCount: number
   lastAddedKpiId: string | null
+  onFocusHandled: () => void
   onChangeSetting: (field: 'period' | 'capMax' | 'baseBonus', value: string) => void
   onUpdateKpi: (id: string, field: 'name' | 'unit' | 'weight' | 'target', value: string) => void
   onAddKpi: () => void
@@ -45,6 +47,7 @@ export function MasterStep({
   master,
   salesCount,
   lastAddedKpiId,
+  onFocusHandled,
   onChangeSetting,
   onUpdateKpi,
   onAddKpi,
@@ -61,12 +64,14 @@ export function MasterStep({
     input.select()
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     input.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
-  }, [lastAddedKpiId])
+    onFocusHandled()
+  }, [lastAddedKpiId, onFocusHandled])
 
   const capRaw = master.capMax.trim()
   const capEffective = effectiveCapMax(master.capMax)
   const capAdjusted = capRaw !== '' && parseNumber(master.capMax) !== capEffective
   const weight = masterWeightValid(master.kpis)
+  const atKpiLimit = master.kpis.length >= MAX_KPIS
 
   return (
     <section className="step-panel" aria-labelledby="master-heading">
@@ -188,7 +193,14 @@ export function MasterStep({
                   langkah 2.
                 </p>
               </div>
-              <Button type="button" variant="outline" onClick={onAddKpi} className="ghost-btn">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onAddKpi}
+                disabled={atKpiLimit}
+                title={atKpiLimit ? `Maksimal ${MAX_KPIS} indikator` : undefined}
+                className="ghost-btn"
+              >
                 <Plus className="size-4" aria-hidden="true" />
                 Tambah indikator
               </Button>
@@ -200,7 +212,13 @@ export function MasterStep({
                 <p className="empty-desc">
                   Tambahkan indikator pertama agar semua sales punya acuan penilaian.
                 </p>
-                <Button type="button" variant="outline" onClick={onAddKpi} className="ghost-btn">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onAddKpi}
+                  disabled={atKpiLimit}
+                  className="ghost-btn"
+                >
                   <Plus className="size-4" aria-hidden="true" />
                   Tambah indikator
                 </Button>

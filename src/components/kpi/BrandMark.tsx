@@ -2,7 +2,7 @@ type BrandMarkProps = {
   className?: string
 }
 
-/** Tally mark: empat goresan vertikal dan satu coretan diagonal, tanda "menakar". */
+/** Tally mark: empat goresan vertikal dan satu coretan diagonal. */
 export function TallyMark({ className }: BrandMarkProps) {
   return (
     <svg

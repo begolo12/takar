@@ -38,6 +38,7 @@ type SalesStepProps = {
   computedMap: Map<string, SheetComputation>
   selectedComputed: SheetComputation | null
   lastAddedSalesId: string | null
+  onFocusHandled: () => void
   onSelect: (id: string) => void
   onAddSales: () => void
   onDeleteSales: (id: string) => void
@@ -54,6 +55,7 @@ export function SalesStep({
   computedMap,
   selectedComputed,
   lastAddedSalesId,
+  onFocusHandled,
   onSelect,
   onAddSales,
   onDeleteSales,
@@ -72,7 +74,8 @@ export function SalesStep({
     input.select()
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     input.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
-  }, [lastAddedSalesId])
+    onFocusHandled()
+  }, [lastAddedSalesId, onFocusHandled])
 
   const weight = masterWeightValid(master.kpis)
   const selectedName = selected?.name.trim() || 'sales ini'

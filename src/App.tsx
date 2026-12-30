@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   CircleAlert,
@@ -20,12 +20,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { KpiStep } from '@/components/takar/KpiStep'
-import { MasterStep } from '@/components/takar/MasterStep'
-import { PrintSheet } from '@/components/takar/PrintSheet'
-import { SalesStep } from '@/components/takar/SalesStep'
-import { SummaryDialog } from '@/components/takar/SummaryDialog'
-import { TallyMark } from '@/components/takar/BrandMark'
+import { KpiStep } from '@/components/kpi/KpiStep'
+import { MasterStep } from '@/components/kpi/MasterStep'
+import { PrintSheet } from '@/components/kpi/PrintSheet'
+import { SalesStep } from '@/components/kpi/SalesStep'
+import { SummaryDialog } from '@/components/kpi/SummaryDialog'
+import { TallyMark } from '@/components/kpi/BrandMark'
 import { buildSummaryNarrative } from '@/lib/summary'
 import {
   SYNC_DEBOUNCE_MS,
@@ -36,7 +36,9 @@ import {
 } from '@/lib/cloud'
 import { cn } from '@/lib/utils'
 import {
-  LEGACY_STORAGE_KEY,
+  LEGACY_STORAGE_KEYS,
+  MAX_KPIS,
+  MAX_SALES,
   STORAGE_KEY,
   computeKpis,
   computeWorkspace,
@@ -71,8 +73,10 @@ function readInitialWorkspace(): Workspace {
   try {
     const current = window.localStorage.getItem(STORAGE_KEY)
     if (current) return parseStoredWorkspace(current)
-    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY)
-    if (legacy) return parseStoredWorkspace(legacy)
+    for (const key of LEGACY_STORAGE_KEYS) {
+      const legacy = window.localStorage.getItem(key)
+      if (legacy) return parseStoredWorkspace(legacy)
+    }
     return createDefaultWorkspace()
   } catch {
     return createDefaultWorkspace()
@@ -238,7 +242,11 @@ export default function App() {
     })
   }
 
+  const clearLastAddedKpiId = useCallback(() => setLastAddedKpiId(null), [])
+  const clearLastAddedSalesId = useCallback(() => setLastAddedSalesId(null), [])
+
   const handleAddKpi = () => {
+    if (workspace.master.kpis.length >= MAX_KPIS) return
     const id = createKpiId()
     setLastAddedKpiId(id)
     applyWorkspace({
@@ -285,6 +293,7 @@ export default function App() {
   }
 
   const handleAddSales = () => {
+    if (workspace.sales.length >= MAX_SALES) return
     const id = createSalesId()
     const name = `Sales ${workspace.sales.length + 1}`
     setLastAddedSalesId(id)
@@ -404,8 +413,10 @@ export default function App() {
                 <TallyMark className="size-5" />
               </span>
               <div className="min-w-0">
-                <h1 className="brand-name">Takar</h1>
-                <p className="brand-tagline">KPI &amp; insentif sales</p>
+                <h1 className="brand-name">
+                  <span className="brand-name__line">KPI Sales</span>{' '}
+                  <span className="brand-name__line">Calculator</span>
+                </h1>
               </div>
             </div>
 
@@ -499,6 +510,7 @@ export default function App() {
                 master={workspace.master}
                 salesCount={workspace.sales.length}
                 lastAddedKpiId={lastAddedKpiId}
+                onFocusHandled={clearLastAddedKpiId}
                 onChangeSetting={updateMasterSetting}
                 onUpdateKpi={updateMasterKpi}
                 onAddKpi={handleAddKpi}
@@ -515,6 +527,7 @@ export default function App() {
                 computedMap={computedMap}
                 selectedComputed={activeComputed}
                 lastAddedSalesId={lastAddedSalesId}
+                onFocusHandled={clearLastAddedSalesId}
                 onSelect={setSelectedId}
                 onAddSales={handleAddSales}
                 onDeleteSales={handleDeleteSales}
@@ -545,8 +558,8 @@ export default function App() {
         <footer className="page-footer no-print">
           <div className="shell">
             <p>
-              Takar — kalkulator KPI &amp; insentif sales. Tersimpan di perangkat ini dan
-              disinkronkan ke cloud saat tersedia.
+              KPI Sales Calculator — kalkulator KPI &amp; insentif sales. Tersimpan di perangkat ini
+              dan disinkronkan ke cloud saat tersedia.
             </p>
           </div>
         </footer>

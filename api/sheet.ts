@@ -56,7 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         updatedAt: new Date(row.updated_at).toISOString(),
       })
     } catch (error) {
-      console.error('takar.sheet GET failed:', error instanceof Error ? error.message : error)
+      console.error('sheet GET failed:', error instanceof Error ? error.message : error)
       res.status(500).json({ error: 'database_error' })
     }
     return
@@ -100,7 +100,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       `
       res.status(200).json({ id, updatedAt: new Date(rows[0].updated_at).toISOString() })
     } catch (error) {
-      console.error('takar.sheet PUT failed:', error instanceof Error ? error.message : error)
+      console.error('sheet PUT failed:', error instanceof Error ? error.message : error)
       res.status(500).json({ error: 'database_error' })
     }
     return

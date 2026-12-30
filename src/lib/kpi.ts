@@ -66,8 +66,8 @@ export type WorkspaceComputation = {
   totalBonus: number
 }
 
-export const STORAGE_KEY = 'takar.workspace.v2'
-export const LEGACY_STORAGE_KEY = 'takar.sheet.v1'
+export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v2'
+export const LEGACY_STORAGE_KEYS = ['takar.workspace.v2', 'takar.sheet.v1'] as const
 export const WEIGHT_TOLERANCE = 1e-6
 const SCORE_EPSILON = 1e-9
 

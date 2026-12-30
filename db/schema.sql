@@ -1,4 +1,5 @@
--- Takar cloud persistence (Neon Postgres, region aws-ap-southeast-1 / Singapore)
+-- KPI Sales Calculator cloud persistence (Neon Postgres, region aws-ap-southeast-1 / Singapore)
+-- Nama tabel takar_sheets dipertahankan agar kompatibel dengan data live yang sudah ada.
 CREATE TABLE IF NOT EXISTS takar_sheets (
   id text PRIMARY KEY,
   payload jsonb NOT NULL,

@@ -13,7 +13,7 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
     await sql`SELECT 1`
     res.status(200).json({ ok: true, db: true, region: 'aws-ap-southeast-1' })
   } catch (error) {
-    console.error('takar.health failed:', error instanceof Error ? error.message : error)
+    console.error('health check failed:', error instanceof Error ? error.message : error)
     res.status(500).json({ ok: false, db: false })
   }
 }
