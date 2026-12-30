@@ -144,12 +144,12 @@ export function SummaryDialog({
             </dl>
           ) : null}
 
-          <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4">
             <span
               role="status"
               aria-live="polite"
               className={cn(
-                'min-h-[18px] text-[12px] leading-snug',
+                'text-[12px] leading-snug',
                 copyState === 'copied' || linkState === 'copied'
                   ? 'text-forest'
                   : copyState === 'error' || linkState === 'error'
@@ -159,13 +159,13 @@ export function SummaryDialog({
             >
               {statusText}
             </span>
-            <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
               {shareUrl ? (
                 <Button
                   type="button"
                   variant="ghost"
                   onClick={handleCopyLink}
-                  className="h-10 rounded-[6px] px-3 text-[13px] font-medium text-ink-soft shadow-none hover:bg-paper-deep hover:text-ink"
+                  className="h-10 w-full justify-center rounded-[6px] px-3 text-[13px] font-medium text-ink-soft shadow-none hover:bg-paper-deep hover:text-ink sm:w-auto"
                 >
                   {linkState === 'copied' ? (
                     <Check className="size-4 text-forest" strokeWidth={2.3} aria-hidden="true" />
@@ -179,7 +179,7 @@ export function SummaryDialog({
                 type="button"
                 variant="outline"
                 onClick={handleCopy}
-                className="h-10 rounded-[6px] border-line-strong bg-transparent px-3.5 text-[13px] font-medium text-ink shadow-none hover:border-ink/45 hover:bg-paper"
+                className="h-10 w-full justify-center rounded-[6px] border-line-strong bg-transparent px-3.5 text-[13px] font-medium text-ink shadow-none hover:border-ink/45 hover:bg-paper sm:w-auto"
               >
                 {copyState === 'copied' ? (
                   <Check className="size-4 text-forest" strokeWidth={2.3} aria-hidden="true" />
@@ -191,7 +191,7 @@ export function SummaryDialog({
               <Button
                 type="button"
                 onClick={handlePrint}
-                className="h-10 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-[#fff9f0] shadow-none hover:bg-brand-strong"
+                className="h-10 w-full justify-center rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-[#fff9f0] shadow-none hover:bg-brand-strong sm:w-auto"
               >
                 <Printer className="size-4" aria-hidden="true" />
                 Cetak / PDF
