@@ -49,6 +49,8 @@ export function ResultPanel({ personName, period, computed, summaryText }: Resul
   return (
     <section
       className="result-panel"
+      data-own
+      data-signature
       aria-label={`Ringkasan hasil evaluasi ${personName.trim() || 'sales'}`}
     >
       <div className="result-top">

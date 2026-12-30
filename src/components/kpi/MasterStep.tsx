@@ -345,10 +345,6 @@ export function MasterStep({
               <strong>{salesCount} sales</strong> memakai master ini. Setelah indikator dan bobot
               siap, lanjut isi realisasi tiap sales.
             </p>
-            <Button type="button" variant="outline" onClick={onNext} className="ghost-btn flow-note__btn">
-              Lanjut ke Sales
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Button>
           </div>
         </aside>
       </div>

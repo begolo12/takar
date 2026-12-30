@@ -291,14 +291,17 @@
 .step-tab:hover {
   color: var(--ink);
 }
+.step-tab--active:hover {
+  color: #fff9f0;
+}
 .step-tab:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .step-tab--active {
-  background: var(--paper-raised);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(16, 24, 18, 0.1), 0 0 0 1px rgba(28, 33, 29, 0.06);
+  background: var(--brand);
+  color: #fff9f0;
+  box-shadow: 0 1px 2px rgba(16, 24, 18, 0.16);
 }
 
 .step-num {
@@ -314,8 +317,8 @@
   flex-shrink: 0;
 }
 .step-tab--active .step-num {
-  background: var(--brand);
-  color: #fff9f0;
+  background: #fff9f0;
+  color: var(--brand-strong);
 }
 
 .step-tab__short {
@@ -331,8 +334,14 @@
   color: var(--ink-mute);
 }
 .step-tab--active .step-tab__count {
-  background: var(--brand-soft);
-  color: var(--brand-strong);
+  background: rgba(255, 249, 240, 0.22);
+  color: #fff9f0;
+}
+
+@media (max-width: 560px) {
+  .step-tab {
+    min-height: 44px;
+  }
 }
 
 .topbar-actions {
