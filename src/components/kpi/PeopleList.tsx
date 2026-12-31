@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import {
   formatPercent,
   formatRupiah,
+  type PersonValidation,
   type SalesPerson,
   type SheetComputation,
 } from '@/lib/kpi'
@@ -17,6 +18,8 @@ type PeopleListProps = {
   onAdd?: () => void
   addDisabled?: boolean
   addLabel?: string
+  personValidation?: Record<string, PersonValidation>
+  masterValid?: boolean
 }
 
 function initialOf(name: string): string {
@@ -33,6 +36,8 @@ export function PeopleList({
   onAdd,
   addDisabled,
   addLabel = 'Tambah sales',
+  personValidation,
+  masterValid = true,
 }: PeopleListProps) {
   return (
     <aside className="people-panel card no-print" aria-label={title}>
@@ -61,7 +66,23 @@ export function PeopleList({
           {sales.map((person) => {
             const computed = computedMap.get(person.id)
             const active = person.id === selectedId
+            const rule = personValidation?.[person.id]
+            const finalValid = masterValid && (rule ? rule.valid : true)
             const status = computed?.status ?? 'below'
+            let subText: string
+            if (!masterValid) {
+              subText = 'Master belum valid'
+            } else if (rule && !rule.valid) {
+              if (rule.nameIssue === 'missing') subText = 'Nama sales wajib diisi'
+              else if (rule.nameIssue === 'duplicate') subText = 'Nama sales ganda'
+              else if (rule.missingKpiIds.length > 0) {
+                subText = `${rule.missingKpiIds.length} realisasi belum diisi`
+              } else subText = 'Realisasi tidak valid'
+            } else {
+              subText = `${computed ? formatPercent(computed.finalScore, 1) : '0%'} · ${
+                computed ? formatRupiah(computed.bonusAmount) : 'Rp 0'
+              }`
+            }
             return (
               <li key={person.id}>
                 <button
@@ -76,9 +97,11 @@ export function PeopleList({
                   <span className="person-info">
                     <span className="person-name">{person.name.trim() || 'Sales tanpa nama'}</span>
                     <span className="person-sub tnum">
-                      <span className={`status-dot status-dot--${status}`} aria-hidden="true" />
-                      {computed ? formatPercent(computed.finalScore, 1) : '0%'} ·{' '}
-                      {computed ? formatRupiah(computed.bonusAmount) : 'Rp 0'}
+                      <span
+                        className={`status-dot status-dot--${finalValid ? status : 'draft'}`}
+                        aria-hidden="true"
+                      />
+                      {subText}
                     </span>
                   </span>
                   <ChevronRight

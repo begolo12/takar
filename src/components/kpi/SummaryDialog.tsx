@@ -19,6 +19,7 @@ type SummaryDialogProps = {
   period: string
   kpiNames: string[]
   computed: SheetComputation
+  isFinal?: boolean
   onPrint: () => void
   shareUrl?: string | null
 }
@@ -30,6 +31,7 @@ export function SummaryDialog({
   period,
   kpiNames,
   computed,
+  isFinal = true,
   onPrint,
   shareUrl,
 }: SummaryDialogProps) {
@@ -44,7 +46,11 @@ export function SummaryDialog({
   }, [])
 
   const target = { personName, period, kpiNames }
-  const narrative = buildSummaryNarrative(target, computed)
+  const baseNarrative = buildSummaryNarrative(target, computed)
+  const narrative =
+    isFinal || baseNarrative.startsWith('DRAFT:')
+      ? baseNarrative
+      : `DRAFT: ${baseNarrative}`
   const facts = buildSummaryFacts(target, computed)
   const person = personName.trim() || 'Sales tanpa nama'
   const periodLabel = period.trim() || '—'
@@ -66,6 +72,7 @@ export function SummaryDialog({
   }
 
   const handleCopy = async () => {
+    if (!isFinal) return
     const ok = await copyToClipboard(narrative)
     flash('copy', ok)
   }
@@ -77,12 +84,14 @@ export function SummaryDialog({
   }
 
   const handlePrint = () => {
+    if (!isFinal) return
     onOpenChange(false)
     window.setTimeout(onPrint, 80)
   }
 
-  const statusText =
-    linkState === 'copied'
+  const statusText = !isFinal
+    ? 'Hasil masih draft. Lengkapi aturan master dan seluruh realisasi sebelum menyalin atau mencetak.'
+    : linkState === 'copied'
       ? 'Tautan lembar disalin ke papan klip.'
       : linkState === 'error'
         ? 'Gagal menyalin tautan. Salin URL dari bilah alamat.'
@@ -179,6 +188,8 @@ export function SummaryDialog({
                 type="button"
                 variant="outline"
                 onClick={handleCopy}
+                disabled={!isFinal}
+                title={isFinal ? undefined : 'Lengkapi aturan dan data sebelum menyalin ringkasan final'}
                 className="h-10 w-full justify-center rounded-[6px] border-line-strong bg-transparent px-3.5 text-[13px] font-medium text-ink shadow-none hover:border-ink/45 hover:bg-paper sm:w-auto"
               >
                 {copyState === 'copied' ? (
@@ -191,6 +202,8 @@ export function SummaryDialog({
               <Button
                 type="button"
                 onClick={handlePrint}
+                disabled={!isFinal}
+                title={isFinal ? undefined : 'Lengkapi aturan dan data sebelum mencetak'}
                 className="h-10 w-full justify-center rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-[#fff9f0] shadow-none hover:bg-brand-strong sm:w-auto"
               >
                 <Printer className="size-4" aria-hidden="true" />

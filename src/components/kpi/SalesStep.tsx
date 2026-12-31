@@ -23,11 +23,11 @@ import {
   formatPercent,
   formatRupiah,
   formatWeightDelta,
-  masterWeightValid,
   sanitizeDecimalInput,
   type SalesPerson,
   type SheetComputation,
   type WorkspaceMaster,
+  type WorkspaceValidation,
 } from '@/lib/kpi'
 import { PeopleList } from './PeopleList'
 
@@ -37,6 +37,7 @@ type SalesStepProps = {
   selected: SalesPerson | null
   computedMap: Map<string, SheetComputation>
   selectedComputed: SheetComputation | null
+  validation: WorkspaceValidation
   lastAddedSalesId: string | null
   onFocusHandled: () => void
   onSelect: (id: string) => void
@@ -54,6 +55,7 @@ export function SalesStep({
   selected,
   computedMap,
   selectedComputed,
+  validation,
   lastAddedSalesId,
   onFocusHandled,
   onSelect,
@@ -77,8 +79,21 @@ export function SalesStep({
     onFocusHandled()
   }, [lastAddedSalesId, onFocusHandled])
 
-  const weight = masterWeightValid(master.kpis)
+  const weight = validation.master.weight
+  const masterValid = validation.master.valid
+  const selectedRules = selected ? validation.sales.persons[selected.id] ?? null : null
+  const selectedValid = Boolean(selected && masterValid && selectedRules?.valid)
   const selectedName = selected?.name.trim() || 'sales ini'
+  const nextDisabled = !validation.valid
+  const nextTitle = !masterValid
+    ? 'Perbaiki aturan di Master Data terlebih dahulu'
+    : sales.length === 0
+      ? 'Tambah minimal satu sales'
+      : !validation.sales.valid
+        ? 'Lengkapi nama unik dan realisasi semua sales agar hasil final'
+        : undefined
+  const missingCount = selectedRules?.missingKpiIds.length ?? 0
+  const invalidCount = selectedRules?.invalidKpiIds.length ?? 0
 
   return (
     <section className="step-panel" aria-labelledby="sales-heading">
@@ -93,20 +108,30 @@ export function SalesStep({
             master data.
           </p>
         </div>
-        <Button type="button" onClick={onNext} className="primary-btn">
+        <Button
+          type="button"
+          onClick={onNext}
+          disabled={nextDisabled}
+          title={nextTitle}
+          className="primary-btn"
+        >
           Lihat KPI &amp; insentif
           <ArrowRight className="size-4" aria-hidden="true" />
         </Button>
       </header>
 
-      {!weight.weightValid ? (
-        <div className="notice-banner" role="status">
+      {!masterValid ? (
+        <div className="notice-banner notice-banner--error" role="status">
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <p>
-            Total bobot master {formatNumberId(weight.totalWeight)}% (selisih{' '}
-            {formatWeightDelta(weight.weightDelta)}). Perbaiki ke 100% agar skor dan insentif
-            valid.
-          </p>
+          <div className="notice-banner__body">
+            <p>
+              <strong>Aturan master belum terpenuhi ({validation.master.issues.length}).</strong>{' '}
+              {validation.master.issues[0]?.message}
+              {validation.master.issues.length > 1
+                ? ` Dan ${validation.master.issues.length - 1} aturan lain.`
+                : ''}
+            </p>
+          </div>
           <button type="button" onClick={onGoMaster} className="notice-link">
             Perbaiki di Master Data
           </button>
@@ -122,6 +147,8 @@ export function SalesStep({
           onSelect={onSelect}
           onAdd={onAddSales}
           addDisabled={sales.length >= MAX_SALES}
+          personValidation={validation.sales.persons}
+          masterValid={masterValid}
         />
 
         {!selected ? (
@@ -153,22 +180,41 @@ export function SalesStep({
                   autoComplete="off"
                   maxLength={60}
                   data-sales-id={selected.id}
-                  className="name-input"
+                  aria-invalid={selectedRules?.nameIssue ? true : undefined}
+                  aria-describedby={
+                    selectedRules?.nameIssue ? 'sales-name-error' : undefined
+                  }
+                  className={cn('name-input', selectedRules?.nameIssue && 'cell-input--invalid')}
                 />
+                {selectedRules?.nameIssue ? (
+                  <p id="sales-name-error" className="field-error">
+                    {selectedRules.nameIssue === 'missing'
+                      ? 'Nama sales wajib diisi.'
+                      : 'Nama sales sudah dipakai orang lain; gunakan nama unik.'}
+                  </p>
+                ) : null}
               </div>
 
               <div className="mini-stats" aria-live="polite">
                 <div className="mini-stat">
-                  <span className="mini-stat__label">Skor</span>
+                  <span className="mini-stat__label">
+                    {selectedValid ? 'Skor' : 'Skor sementara'}
+                  </span>
                   <strong className="mini-stat__value tnum">
                     {formatPercent(selectedComputed?.finalScore ?? 0, 1)}
                   </strong>
                 </div>
                 <div className="mini-stat">
                   <span className="mini-stat__label">Estimasi</span>
-                  <strong className="mini-stat__value tnum">
-                    {formatRupiah(selectedComputed?.bonusAmount ?? 0)}
-                  </strong>
+                  {selectedValid ? (
+                    <strong className="mini-stat__value tnum">
+                      {formatRupiah(selectedComputed?.bonusAmount ?? 0)}
+                    </strong>
+                  ) : (
+                    <strong className="mini-stat__value mini-stat__value--draft">
+                      Belum final
+                    </strong>
+                  )}
                 </div>
               </div>
 
@@ -202,8 +248,21 @@ export function SalesStep({
             ) : (
               <>
                 <p className="detail-hint">
-                  Isi realisasi aktual {selectedName}. Target dan bobot dikunci dari master data.
+                  Isi realisasi aktual {selectedName}. Semua indikator wajib diisi angka ≥ 0; target
+                  dan bobot dikunci dari master data.
                 </p>
+
+                {missingCount > 0 || invalidCount > 0 ? (
+                  <div className="notice-banner notice-banner--inline" role="status">
+                    <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                    <p>
+                      {missingCount > 0 ? `${missingCount} realisasi belum diisi` : ''}
+                      {missingCount > 0 && invalidCount > 0 ? ' dan ' : ''}
+                      {invalidCount > 0 ? `${invalidCount} nilai tidak valid` : ''}. Hasil
+                      berstatus draft sampai semua realisasi sales ini lengkap.
+                    </p>
+                  </div>
+                ) : null}
 
                 <Table containerClassName="ledger-wrap" className="ledger-table actual-table">
                   <TableHeader>
@@ -229,6 +288,7 @@ export function SalesStep({
                             ? 'bar-fill--warn'
                             : 'bar-fill--low'
                       const barWidth = Math.min(Math.max(row.rawPct, 0), 100)
+                      const actualBlank = row.actualMissing || row.actualInvalid
                       return (
                         <TableRow key={kpi.id} className="ledger-row actual-row">
                           <TableCell className="cell-name" data-label="Indikator">
@@ -255,42 +315,70 @@ export function SalesStep({
                               }
                               inputMode="decimal"
                               autoComplete="off"
-                              placeholder="0"
+                              placeholder="—"
                               aria-label={`Realisasi ${label} untuk ${selectedName}`}
+                              aria-invalid={actualBlank || undefined}
+                              aria-describedby={
+                                actualBlank ? `actual-err-${index}` : undefined
+                              }
                               data-actual-kpi={kpi.id}
-                              className="cell-input tnum cell-input--actual"
+                              className={cn(
+                                'cell-input tnum cell-input--actual',
+                                actualBlank && 'cell-input--invalid',
+                              )}
                             />
                           </TableCell>
                           <TableCell className="cell-ach" data-label="Capaian">
-                            <div className="ach-inner">
-                              <div className="ach-top">
-                                <span className="ach-pct tnum">{formatPercent(row.rawPct, 1)}</span>
-                                {row.isCapped ? (
-                                  <span className="ach-cap-note">batas {formatNumberId(row.cappedPct)}%</span>
-                                ) : null}
+                            {row.actualInvalid ? (
+                              <span id={`actual-err-${index}`} className="ach-missing">
+                                Nilai tidak valid
+                              </span>
+                            ) : row.actualMissing ? (
+                              <span id={`actual-err-${index}`} className="ach-missing">
+                                Belum diisi
+                              </span>
+                            ) : (
+                              <div className="ach-inner">
+                                <div className="ach-top">
+                                  <span className="ach-pct tnum">
+                                    {formatPercent(row.rawPct, 1)}
+                                  </span>
+                                  {row.isCapped ? (
+                                    <span className="ach-cap-note">
+                                      batas {formatNumberId(row.cappedPct)}%
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div
+                                  className="bar-track"
+                                  role="progressbar"
+                                  aria-label={`Capaian ${label}`}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(barWidth)}
+                                  aria-valuetext={formatPercent(row.rawPct, 1)}
+                                >
+                                  <div
+                                    className={cn('bar-fill', fill)}
+                                    style={{ width: `${barWidth}%` }}
+                                  />
+                                </div>
                               </div>
-                              <div
-                                className="bar-track"
-                                role="progressbar"
-                                aria-label={`Capaian ${label}`}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={Math.round(barWidth)}
-                                aria-valuetext={formatPercent(row.rawPct, 1)}
-                              >
-                                <div className={cn('bar-fill', fill)} style={{ width: `${barWidth}%` }} />
-                              </div>
-                            </div>
+                            )}
                           </TableCell>
                           <TableCell className="cell-score" data-label="Skor">
-                            <span
-                              className={cn(
-                                'score-value tnum',
-                                row.weightedScore === 0 && 'score-value--zero',
-                              )}
-                            >
-                              {formatNumberId(row.weightedScore, 2)}
-                            </span>
+                            {actualBlank ? (
+                              <span className="score-value score-value--zero tnum">—</span>
+                            ) : (
+                              <span
+                                className={cn(
+                                  'score-value tnum',
+                                  row.weightedScore === 0 && 'score-value--zero',
+                                )}
+                              >
+                                {formatNumberId(row.weightedScore, 2)}
+                              </span>
+                            )}
                           </TableCell>
                         </TableRow>
                       )
@@ -307,7 +395,9 @@ export function SalesStep({
                       <TableCell colSpan={2} />
                       <TableCell className="cell-ach" />
                       <TableCell className="cell-score foot-total tnum">
-                        {formatNumberId(selectedComputed?.finalScore ?? 0, 2)}
+                        {selectedComputed?.dataComplete
+                          ? formatNumberId(selectedComputed.finalScore, 2)
+                          : '—'}
                       </TableCell>
                     </TableRow>
                   </TableFooter>
@@ -315,10 +405,32 @@ export function SalesStep({
 
                 <div className="detail-foot">
                   <p>
-                    Bobot {weight.weightValid ? 'valid 100%' : `belum 100% (selisih ${formatWeightDelta(weight.weightDelta)})`}.
-                    Skor dihitung real-time dari master.
+                    {selectedValid
+                      ? `Nama unik, bobot ${formatNumberId(weight.totalWeight)}% valid, dan semua realisasi terisi. Hasil siap difinalkan.`
+                      : !masterValid
+                        ? `Hasil masih draft — aturan master belum valid${
+                            !weight.weightValid
+                              ? ` (bobot ${formatNumberId(weight.totalWeight)}%, selisih ${formatWeightDelta(weight.weightDelta)})`
+                              : ''
+                          }.`
+                        : `Hasil masih draft — ${
+                            missingCount > 0 ? `${missingCount} realisasi belum diisi` : ''
+                          }${missingCount > 0 && invalidCount > 0 ? ' dan ' : ''}${
+                            invalidCount > 0 ? `${invalidCount} nilai tidak valid` : ''
+                          }${
+                            missingCount === 0 && invalidCount === 0
+                              ? 'lengkapi nama dan data sales'
+                              : ''
+                          }.`}
                   </p>
-                  <Button type="button" variant="outline" onClick={onNext} className="ghost-btn">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onNext}
+                    disabled={nextDisabled}
+                    title={nextTitle}
+                    className="ghost-btn"
+                  >
                     Lanjut ke KPI &amp; insentif
                     <ArrowRight className="size-4" aria-hidden="true" />
                   </Button>

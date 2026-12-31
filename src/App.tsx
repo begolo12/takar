@@ -45,7 +45,10 @@ import {
   createDefaultWorkspace,
   createKpiId,
   createSalesId,
+  createUniqueKpiName,
+  createUniqueSalesName,
   parseStoredWorkspace,
+  validateWorkspace,
   type SalesPerson,
   type Workspace,
 } from '@/lib/kpi'
@@ -105,6 +108,7 @@ export default function App() {
   const syncSeqRef = useRef(0)
 
   const workspaceComputed = useMemo(() => computeWorkspace(workspace), [workspace])
+  const validation = useMemo(() => validateWorkspace(workspace), [workspace])
   const computedMap = useMemo(
     () => new Map(workspaceComputed.persons.map((item) => [item.salesId, item.computed])),
     [workspaceComputed],
@@ -112,6 +116,16 @@ export default function App() {
   const activeSales: SalesPerson | null =
     workspace.sales.find((person) => person.id === selectedId) ?? workspace.sales[0] ?? null
   const activeComputed = activeSales ? computedMap.get(activeSales.id) ?? null : null
+  const activeRules = activeSales ? validation.sales.persons[activeSales.id] ?? null : null
+  const activeFinal = Boolean(
+    activeSales && activeComputed && validation.master.valid && activeRules?.valid,
+  )
+  const printDisabled = activeSales ? !activeFinal : !validation.master.valid
+  const printDisabledReason = printDisabled
+    ? activeSales
+      ? 'Lengkapi aturan master dan data sales sebelum mencetak.'
+      : 'Perbaiki aturan master sebelum mencetak.'
+    : undefined
   const kpiNames = useMemo(() => workspace.master.kpis.map((kpi) => kpi.name), [workspace.master.kpis])
   const summaryText = useMemo(
     () =>
@@ -248,15 +262,13 @@ export default function App() {
   const handleAddKpi = () => {
     if (workspace.master.kpis.length >= MAX_KPIS) return
     const id = createKpiId()
+    const name = createUniqueKpiName(workspace.master.kpis)
     setLastAddedKpiId(id)
     applyWorkspace({
       ...workspace,
       master: {
         ...workspace.master,
-        kpis: [
-          ...workspace.master.kpis,
-          { id, name: 'Indikator baru', unit: 'Unit', weight: '0', target: '10' },
-        ],
+        kpis: [...workspace.master.kpis, { id, name, unit: 'Unit', weight: '0', target: '10' }],
       },
     })
   }
@@ -295,7 +307,7 @@ export default function App() {
   const handleAddSales = () => {
     if (workspace.sales.length >= MAX_SALES) return
     const id = createSalesId()
-    const name = `Sales ${workspace.sales.length + 1}`
+    const name = createUniqueSalesName(workspace.sales)
     setLastAddedSalesId(id)
     setSelectedId(id)
     applyWorkspace({
@@ -366,11 +378,12 @@ export default function App() {
   }
 
   const handlePrint = () => {
+    if (printDisabled) return
     window.print()
   }
 
   const openSummary = () => {
-    if (!activeComputed) return
+    if (!activeComputed || !activeFinal) return
     setSummaryKey((key) => key + 1)
     setSummaryOpen(true)
   }
@@ -481,9 +494,15 @@ export default function App() {
                 type="button"
                 variant="ghost"
                 onClick={openSummary}
-                disabled={!activeComputed}
+                disabled={!activeComputed || !activeFinal}
                 aria-label="Buka ringkasan evaluasi"
-                title={activeComputed ? undefined : 'Tambah sales dulu untuk membuka ringkasan'}
+                title={
+                  !activeComputed
+                    ? 'Tambah sales dulu untuk membuka ringkasan'
+                    : !activeFinal
+                      ? 'Lengkapi aturan master dan data sales sebelum membuka ringkasan final'
+                      : undefined
+                }
                 className="top-btn top-btn--ghost"
               >
                 <ClipboardList className="size-4" aria-hidden="true" />
@@ -493,7 +512,9 @@ export default function App() {
               <Button
                 type="button"
                 onClick={handlePrint}
+                disabled={printDisabled}
                 aria-label="Cetak atau simpan PDF"
+                title={printDisabledReason}
                 className="top-btn top-btn--primary"
               >
                 <Printer className="size-4" aria-hidden="true" />
@@ -509,6 +530,7 @@ export default function App() {
               <MasterStep
                 master={workspace.master}
                 salesCount={workspace.sales.length}
+                validation={validation.master}
                 lastAddedKpiId={lastAddedKpiId}
                 onFocusHandled={clearLastAddedKpiId}
                 onChangeSetting={updateMasterSetting}
@@ -526,6 +548,7 @@ export default function App() {
                 selected={activeSales}
                 computedMap={computedMap}
                 selectedComputed={activeComputed}
+                validation={validation}
                 lastAddedSalesId={lastAddedSalesId}
                 onFocusHandled={clearLastAddedSalesId}
                 onSelect={setSelectedId}
@@ -546,6 +569,7 @@ export default function App() {
                 workspaceComputed={workspaceComputed}
                 computedMap={computedMap}
                 activeComputed={activeComputed}
+                validation={validation}
                 summaryText={summaryText}
                 onSelect={setSelectedId}
                 onGoSales={() => goToStep('sales')}
@@ -615,6 +639,7 @@ export default function App() {
           period={workspace.master.period}
           kpiNames={kpiNames}
           computed={activeComputed ?? emptyComputed}
+          isFinal={activeFinal}
           onPrint={handlePrint}
           shareUrl={shareUrl}
         />

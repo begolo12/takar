@@ -10,7 +10,7 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 
 ## Publikasi
 
-- **Aplikasi live:** <https://takar-mu.vercel.app> (alamat deploy Vercel yang sudah berjalan; nama aplikasi di web adalah KPI Sales Calculator)
+- **Aplikasi live:** <https://kpi-sales-calculator.vercel.app> (alamat utama; alias lama <https://takar-mu.vercel.app> tetap aktif agar tautan lama tidak putus)
 - **Repositori:** <https://github.com/begolo12/takar>
 - **Hosting:** Vercel (Vite static build + Vercel Functions di `api/`) dengan database Neon Postgres project `takar` region Singapura `aws-ap-southeast-1` (connection pooling). Variabel `DATABASE_URL` disimpan sebagai Secret di Production/Preview Vercel dan tidak pernah di-commit.
 - **Deploy ulang:** push ke branch `main` (terhubung ke Vercel) atau jalankan `vercel --prod` dari direktori proyek. Setelah clone baru, jalankan `vercel link`, `vercel env pull`, dan `npm run db:init`.
@@ -19,14 +19,18 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 ## Fitur
 
 - **Stepper tiga langkah di header:** Master Data → Isi Sales → KPI & Insentif, dengan jumlah indikator/sales di tiap tab; langkah bisa diklik langsung.
-- **Master Data (langkah 1):** periode, batas maksimum skor 100–200% (default 120%, kosong/0 kembali ke 120%), target bonus penuh (default Rp 5.000.000, format Rupiah otomatis), dan tabel indikator editable (nama, satuan, bobot, target). Total bobot divalidasi tepat 100% dengan peringatan selisih. Skema insentif tiga tier selalu terlihat di samping agar bobot dan target diisi dengan acuan yang benar.
-- **Isi Sales per orang (langkah 2):** daftar sales di panel kiri (skor & estimasi insentif ringkas + titik status), detail sales terpilih di kanan — nama editable, skor & estimasi live, tabel realisasi per indikator dengan capaian, progress bar, dan skor tertimbang. Bobot, target, dan satuan dikunci dari master; ubah master lewat tautan "Perbaiki di Master Data" bila bobot belum 100%. Tambah, hapus, dan urungkan sales.
-- **KPI & Insentif per orang (langkah 3):** strip ringkasan tim (total sales, rata-rata skor, total estimasi insentif, status bobot master), daftar sales, panel hasil gelap horizontal per sales (skor akhir, status tier, estimasi insentif, status validitas bobot, tombol **Salin ringkasan**), dan tabel rincian KPI read-only.
+- **Master Data (langkah 1):** periode, batas maksimum skor 100-200% (default 120%, kosong/0 kembali ke 120%), target bonus penuh (default Rp 5.000.000, format Rupiah otomatis), dan tabel indikator editable (nama, satuan, bobot, target). Total bobot divalidasi tepat 100% dengan peringatan selisih. Skema insentif tiga tier dan daftar aturan penilaian selalu terlihat di samping; field yang melanggar aturan ditandai langsung dan tombol "Lanjut isi sales" terkunci sampai master valid.
+- **Isi Sales per orang (langkah 2):** daftar sales di panel kiri (skor & estimasi insentif ringkas + titik status), detail sales terpilih di kanan - nama editable, skor & estimasi live, tabel realisasi per indikator dengan capaian, progress bar, dan skor tertimbang. Bobot, target, dan satuan dikunci dari master. Nama sales wajib & unik; realisasi kosong ditandai "Belum diisi" dan tidak dianggap nol (angka `0` eksplisit tetap valid). Hasil berstatus draft sampai nama dan seluruh realisasi lengkap; tombol "Lihat KPI & insentif" terkunci sampai master dan seluruh sales valid. Tambah, hapus, dan urungkan sales; nama default sales/indikator baru dijamin unik.
+- **KPI & Insentif per orang (langkah 3):** strip ringkasan tim (total sales, rata-rata skor, total estimasi insentif, status bobot master), daftar sales, panel hasil gelap horizontal per sales (skor akhir, status tier, estimasi insentif, status validitas bobot, tombol **Salin ringkasan**), dan tabel rincian KPI read-only. Jika aturan master atau data sales belum lengkap, hasil berstatus **Draft — belum final**: skor ditandai sementara, estimasi insentif ditampilkan "—", tombol salin/ringkasan/cetak dinonaktifkan, dan total tim ditandai "Belum final".
 - **Dialog ringkasan evaluasi:** narasi siap-bagikan untuk sales terpilih (skor, status, bonus, validitas bobot), fakta kontribusi skor terbesar & capaian terendah, salin ringkasan, **salin tautan lembar cloud** (`?s=<id>`), dan cetak/PDF.
 - **Tambah, hapus, urungkan, reset:** indikator/sales baru langsung fokus; hapus indikator ikut memangkas realisasi semua sales; hapus memunculkan toast "Urungkan" selama 7 detik yang memulihkan seluruh workspace; reset ke template standar (master + 2 sales contoh) selalu lewat dialog konfirmasi dan kembali ke langkah Master Data.
 - **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`kpi-sales-calculator.workspace.v2`; data lama `takar.workspace.v2` dan `takar.sheet.v1` dibaca otomatis dan dimigrasikan menjadi workspace v2) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) pada perubahan pertama sehingga tautan bisa dibagikan/dibuka di perangkat lain. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
 - **Indikator status sinkron:** "Tersimpan di cloud" (Neon), "Menyinkronkan…", "Memuat dari cloud…", atau "Tersimpan di perangkat" saat offline/fallback.
 - **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop KPI Sales Calculator + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, batas maks), tabel KPI, skema tier tiga kolom, dan catatan. Tanpa sales, lembar mencetak ringkasan master + daftar indikator.
+- **Aturan validasi & finalisasi (aturan sales):**
+  - **Master:** periode evaluasi wajib diisi; target bonus penuh harus > Rp 0; minimal 1 indikator; nama dan satuan indikator wajib diisi; nama indikator unik (tanpa beda kapital/spasi); bobot tiap indikator > 0 dengan total tepat 100%; target tiap indikator > 0.
+  - **Sales:** minimal 1 sales; nama sales wajib diisi dan unik (tanpa beda kapital/spasi); setiap indikator wajib punya realisasi berupa angka ≥ 0; kosong bukan nol, sedangkan `0` eksplisit sah dan dihitung terisi.
+  - **Finalisasi:** hasil KPI, insentif, total tim, salin ringkasan, dan cetak/PDF hanya berstatus final jika seluruh aturan master dan sales terpenuhi. Selain itu berstatus draft: `PrintSheet` mencetak label "DRAFT — BELUM FINAL" beserta daftar aturan yang belum terpenuhi (termasuk saat Ctrl+P), narasi ringkasan diawali "DRAFT:", dan aksi final dinonaktifkan. Rumus KPI/insentif inti tidak berubah; validasi hanya menjadi lapisan gerbang dan penanda draft.
 - **Responsif & aksesibel:** layout kompak — dua kolom (master + panel samping) di ≥1024 px, daftar sales menjadi strip horizontal di <1024 px, tabel berubah menjadi kartu berlabel di <720 px. Target WCAG 2.2 AA (axe-core 0 pelanggaran), focus ring terlihat, skip link, heading `h1` → `h2`, dan dukungan `prefers-reduced-motion`.
 
 ## Tiket cepat
@@ -36,7 +40,7 @@ npm install
 npm run dev        # server pengembangan Vite (UI saja; API /api butuh vercel dev)
 npm run build      # typecheck (tsc -b) + build produksi ke dist/
 npm run preview    # sajikan hasil build
-npm test           # 26 unit test logika KPI v2, migrasi, cloud helper, ringkasan (node --test)
+npm test           # 33 unit test logika KPI v2, aturan validasi, migrasi, cloud helper, ringkasan (node --test)
 npm run lint       # oxlint src
 npm run typecheck  # tsc -b (termasuk API)
 npm run db:init    # buat tabel takar_sheets di Neon (butuh DATABASE_URL)
@@ -61,7 +65,8 @@ type Workspace = {
 ```
 
 - Bobot, target, dan satuan hanya ada di `master.kpis`; realisasi (`actuals`) disimpan per sales dengan kunci `kpiId`.
-- Komputasi: `computeKpis(master, items)` menghitung baris + skor akhir; `computePerson(master, sales)` dan `computeWorkspace(workspace)` menghasilkan hasil per sales, total sales, rata-rata skor, dan total estimasi insentif; `masterWeightValid(kpis)` memvalidasi total bobot.
+- Komputasi: `computeKpis(master, items)` menghitung baris + skor akhir (menandai `actualMissing`/`actualInvalid`, `missingKpiIds`, `invalidKpiIds`, `dataComplete`); `computePerson(master, sales)` dan `computeWorkspace(workspace)` menghasilkan hasil per sales, total sales, rata-rata skor, dan total estimasi insentif; `masterWeightValid(kpis)` memvalidasi total bobot.
+- Aturan: `validateMaster(master)`, `validateSales(master, sales)`, dan `validateWorkspace(workspace)` mengembalikan status valid, daftar isu per aturan, dan status draft/final per sales; `parseNumericField` membedakan kosong/tidak valid/negatif dari nol; `createUniqueSalesName`/`createUniqueKpiName` membuat nama default yang tidak bentrok.
 - Migrasi: payload v1 (`takar.sheet.v1` atau field `sheet` dari API lama) diubah menjadi workspace v2 dengan satu sales bernama `meta.salesName` dan realisasi dari tiap baris KPI. Data localStorage lama `takar.workspace.v2` juga dibaca sebagai fallback.
 - Batas: maksimum 100 indikator (master) dan 50 sales per workspace.
 
@@ -122,11 +127,11 @@ src/
     ui/                       Komponen shadcn/ui (button, input, table, dialog, alert-dialog, tooltip, ...)
   lib/
     kpi.ts                    Model v2, default, migrasi v1→v2, komputasi, validasi, formatter, parse localStorage
-    kpi.test.ts               15 unit test (node:test)
+    kpi.test.ts               21 unit test (node:test) termasuk aturan validasi master/sales
     cloud.ts                  Helper sinkronisasi cloud: ID, fetch/save /api/sheet, validasi
     cloud.test.ts             6 unit test helper cloud (node:test)
     summary.ts                Pembentuk narasi & fakta ringkasan + util salin papan klip
-    summary.test.ts           5 unit test ringkasan (node:test)
+    summary.test.ts           6 unit test ringkasan (node:test) termasuk status draft
 api/
   sheet.ts                    Vercel Function GET/PUT workspace di Neon Postgres
   health.ts                   Vercel Function health check database
@@ -142,12 +147,13 @@ Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`
 
 ## Aksesibilitas & verifikasi
 
-- **Unit test:** 26/26 lulus (`npm test`) — rumus KPI v2 & data contoh (Andi 93,87% / Rp 4.693.333, Sari 107,63% / Rp 5.381.667, rata-rata 100,75%), cap batas maks, tier & pembulatan, bobot tidak valid, target 0/negatif, parse angka desimal koma, migrasi v1→v2, validasi workspace (batas 101 KPI / 51 sales, id ganda, realisasi yatim), helper cloud (fetch workspace v2, migrasi payload v1 API, tolak payload invalid tanpa jaringan), dan narasi/fakta ringkasan.
+- **Unit test:** 33/33 lulus (`npm test`) - rumus KPI v2 & data contoh (Andi 93,87% / Rp 4.693.333, Sari 107,63% / Rp 5.381.667, rata-rata 100,75%), cap batas maks, tier & pembulatan, bobot tidak valid, target 0/negatif, parse angka desimal koma, aturan master/sales (field wajib, nama unik, bobot/target > 0, realisasi kosong ≠ nol, angka tidak valid, nol eksplisit), migrasi v1→v2, validasi workspace (batas 101 KPI / 51 sales, id ganda, realisasi yatim), helper cloud (fetch workspace v2, migrasi payload v1 API, tolak payload invalid tanpa jaringan), dan narasi/fakta ringkasan (termasuk draft).
 - **E2E browser (Puppeteer, Chrome) lokal, mock API `/api/sheet`:** 7/7 skenario lulus — default master + validasi bobot + sinkronisasi cloud PUT/URL `?s=`, tambah/hapus/urungkan indikator (realisasi sales ikut kembali), isi sales per orang (pilih, edit realisasi, tambah, rename, hapus, urungkan), KPI per orang + ringkasan + salin ringkasan/tautan, persistensi localStorage + migrasi data v1 lama, muat `?s=` dari cloud + autosave + reload, state kosong + dialog reset.
+- **E2E aturan sales (Puppeteer, mock API):** 3/3 skenario lulus - (1) master: periode kosong, nama indikator ganda, target 0, bobot 0, satuan kosong, bonus 0 memunculkan error inline + banner, mengunci tombol lanjut & cetak/ringkasan, dan `PrintSheet` menandai DRAFT; (2) sales: nama kosong/ganda ditolak, realisasi kosong `aria-invalid` + "Belum diisi", angka `0` eksplisit valid, estimasi berubah dari "Belum final" ke Rp setelah lengkap; (3) langkah KPI: hasil draft berstatus "Belum final" dengan insentif "—" dan tombol salin/ringkasan/cetak nonaktif, total tim "Belum final" sampai semua sales valid, hasil per orang final bila orang tersebut valid.
 - **Deploy live Vercel + Neon:** API live `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`; `PUT /api/sheet` payload `workspace` v2 → 200; `GET /api/sheet?id=` mengembalikan workspace yang sama; `PUT` payload `sheet` v1 lama → 200 dan `GET` memigrasikannya ke workspace v2 (satu sales); workspace invalid → 400 `invalid_workspace`; id tidak ada → 404. E2E browser live: muat default langkah Master (6 indikator, "Tersimpan di perangkat"), edit periode → autosave cloud + URL `?s=` + "Tersimpan di cloud", langkah Isi Sales menampilkan Andi 93,9% / Rp 4.693.333, tambah sales + realisasi, langkah KPI menampilkan hasil sales baru, dialog ringkasan punya "Salin tautan", buka `?s=` di konteks browser baru (localStorage kosong) memuat periode + 3 sales dan mengisi `kpi-sales-calculator.workspace.v2`, edit realisasi Andi di konteks kedua (480 → skor 95,47) tersimpan cloud dan terbaca setelah reload konteks pertama.
 - **Verifikasi ulang setelah rename & perbaikan dialog (commit `b1565c0`, deploy production Ready):** live `<title>`, meta description, H1, dan footer berbunyi "KPI Sales Calculator" tanpa sisa "Takar" di teks terlihat; E2E live 7/7 lulus dengan API dimock (tanpa menulis ke Neon), dialog ringkasan live utuh di 1440 & 390, axe-core lokal 0 pelanggaran (9 skenario), PDF A4 1 halaman, screenshot 1440/1024/768/390 tanpa overflow halaman. Data uji Neon dibersihkan setelah verifikasi (0 baris).
-- **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada 9 skenario (desktop 1440 & mobile 390 untuk ketiga langkah, dialog reset, dialog ringkasan desktop & mobile).
-- **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah tanpa overflow horizontal.
+- **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada 16 skenario - 9 skenario alur normal (desktop 1440 & mobile 390 untuk ketiga langkah, dialog reset, dialog ringkasan desktop & mobile) + 7 skenario aturan/draft (master invalid desktop/mobile, sales belum lengkap desktop/mobile, KPI draft desktop/mobile, master kosong).
+- **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah alur normal dan state aturan (master invalid, sales belum lengkap, KPI draft) tanpa overflow halaman; `look.mjs` 1440/390 tanpa temuan. PDF A4 valid (sales & master) dan draft tetap 1 halaman dengan label DRAFT + daftar isu.
 - **Build & lint:** `npm run build` dan `npm run typecheck` lulus; `npm run lint` hanya menyisakan 1 peringatan upstream shadcn di `src/components/ui/button.tsx` (`react/only-export-components`).
 
 ## Asumsi & batasan

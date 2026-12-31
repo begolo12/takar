@@ -48,9 +48,18 @@ export function SchemeNote({ className }: SchemeNoteProps) {
           </div>
         ))}
       </dl>
+      <div className="scheme-rules">
+        <h4 className="scheme-rules__title">Aturan penilaian</h4>
+        <ul className="rule-list">
+          <li>Minimal 1 indikator; nama dan satuan wajib diisi, nama tidak boleh ganda.</li>
+          <li>Bobot tiap indikator &gt; 0 dan total tepat 100%; target &gt; 0.</li>
+          <li>Nama sales wajib diisi dan unik; semua realisasi wajib angka ≥ 0.</li>
+          <li>Realisasi kosong tidak dihitung nol; hasil berstatus draft sampai lengkap.</li>
+          <li>Hasil &amp; insentif hanya final jika seluruh aturan terpenuhi.</li>
+        </ul>
+      </div>
       <p className="scheme-foot">
-        Bobot total harus tepat <strong>100%</strong>. Capaian tiap indikator dibatasi batas
-        maksimum, estimasi dibulatkan ke Rupiah terdekat.
+        Capaian tiap indikator dibatasi batas maksimum; estimasi dibulatkan ke Rupiah terdekat.
       </p>
     </section>
   )

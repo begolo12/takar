@@ -7,6 +7,8 @@ import {
   computePerson,
   computeWorkspace,
   createDefaultWorkspace,
+  createUniqueKpiName,
+  createUniqueSalesName,
   effectiveCapMax,
   formatPercent,
   formatRupiah,
@@ -15,7 +17,11 @@ import {
   isValidWorkspace,
   masterWeightValid,
   parseNumber,
+  parseNumericField,
   parseStoredWorkspace,
+  validateMaster,
+  validateSales,
+  validateWorkspace,
   type MasterKpi,
   type Workspace,
   type WorkspaceMaster,
@@ -280,4 +286,200 @@ test('DEFAULT_SALES contoh konsisten mengikuti master KPI', () => {
       assert.equal(ids.has(key), true)
     }
   }
+})
+
+test('parseNumericField membedakan kosong, tidak valid, negatif, dan nol', () => {
+  assert.equal(parseNumericField(''), null)
+  assert.equal(parseNumericField('   '), null)
+  assert.equal(parseNumericField('abc'), null)
+  assert.equal(parseNumericField('-5'), null)
+  assert.equal(parseNumericField('12,5'), 12.5)
+  assert.equal(parseNumericField('1.000,5'), 1000.5)
+  assert.equal(parseNumericField('0'), 0)
+})
+
+test('realisasi kosong ditandai belum diisi, bukan sama dengan nol', () => {
+  const result = computeKpis(
+    { capMax: '120', baseBonus: '5000000' },
+    [
+      { id: 'k1', weight: '50', target: '100', actual: '' },
+      { id: 'k2', weight: '50', target: '100', actual: '0' },
+    ],
+  )
+  assert.equal(result.weightValid, true)
+  assert.equal(result.dataComplete, false)
+  assert.deepEqual(result.missingKpiIds, ['k1'])
+  assert.deepEqual(result.invalidKpiIds, [])
+  assert.equal(result.rows[0].actualMissing, true)
+  assert.equal(result.rows[0].actualInvalid, false)
+  assert.equal(result.rows[1].actualMissing, false)
+  assert.equal(result.rows[1].actualInvalid, false)
+
+  const invalid = computeKpis(
+    { capMax: '120', baseBonus: '5000000' },
+    [{ id: 'k1', weight: '100', target: '100', actual: '-5' }],
+  )
+  assert.equal(invalid.rows[0].actualInvalid, true)
+  assert.equal(invalid.dataComplete, false)
+  assert.deepEqual(invalid.invalidKpiIds, ['k1'])
+})
+
+test('validateMaster menerima template valid dan menolak aturan yang dilanggar', () => {
+  const base = createDefaultWorkspace().master
+  const valid = validateMaster(base)
+  assert.equal(valid.valid, true)
+  assert.equal(valid.issues.length, 0)
+  assert.equal(valid.rows['kpi-revenue'], undefined)
+
+  const blankPeriod = validateMaster({ ...base, period: '  ' })
+  assert.equal(blankPeriod.periodValid, false)
+  assert.equal(blankPeriod.valid, false)
+  assert.ok(blankPeriod.issues.some((issue) => issue.code === 'period-missing'))
+
+  const zeroBonus = validateMaster({ ...base, baseBonus: '0' })
+  assert.equal(zeroBonus.bonusValid, false)
+  assert.ok(zeroBonus.issues.some((issue) => issue.code === 'bonus-invalid'))
+
+  const emptyKpis = validateMaster({ ...base, kpis: [] })
+  assert.equal(emptyKpis.valid, false)
+  assert.ok(emptyKpis.issues.some((issue) => issue.code === 'master-empty'))
+
+  const duplicateNames = validateMaster({
+    ...base,
+    kpis: [
+      { ...base.kpis[0], weight: '50' },
+      { ...base.kpis[1], name: base.kpis[0].name.toUpperCase(), weight: '50' },
+    ],
+  })
+  assert.equal(duplicateNames.valid, false)
+  assert.equal(duplicateNames.rows[base.kpis[0].id]?.name, 'duplicate')
+  assert.equal(duplicateNames.rows[base.kpis[1].id]?.name, 'duplicate')
+  assert.ok(duplicateNames.issues.some((issue) => issue.code === 'kpi-name-duplicate'))
+
+  const invalidRow = validateMaster({
+    ...base,
+    kpis: [{ id: 'k1', name: ' ', unit: '', weight: '0', target: '0' }],
+  })
+  assert.equal(invalidRow.valid, false)
+  assert.deepEqual(invalidRow.rows.k1, {
+    name: 'missing',
+    unit: true,
+    weight: true,
+    target: true,
+  })
+  assert.ok(invalidRow.issues.some((issue) => issue.code === 'kpi-weight-total'))
+
+  const wrongTotal = validateMaster({
+    ...base,
+    kpis: [
+      { ...base.kpis[0], weight: '60' },
+      { ...base.kpis[1], weight: '30' },
+    ],
+  })
+  assert.equal(wrongTotal.weight.weightValid, false)
+  assert.ok(wrongTotal.issues.some((issue) => issue.code === 'kpi-weight-total'))
+})
+
+test('validateSales mewajibkan nama unik dan seluruh realisasi terisi angka >= 0', () => {
+  const workspace = createDefaultWorkspace()
+  const master = workspace.master
+  const valid = validateSales(master, workspace.sales)
+  assert.equal(valid.valid, true)
+  assert.equal(valid.persons['sales-andi'].valid, true)
+
+  const fullActuals = { ...workspace.sales[0].actuals }
+  const zeroActuals = Object.fromEntries(
+    master.kpis.map((kpi) => [kpi.id, '0']),
+  )
+
+  const zeroFilled = validateSales(master, [
+    { id: 's-zero', name: 'Nol', actuals: zeroActuals },
+  ])
+  assert.equal(zeroFilled.valid, true)
+  assert.deepEqual(zeroFilled.persons['s-zero'].missingKpiIds, [])
+
+  const missing = validateSales(master, [
+    { id: 's-miss', name: 'Kurang', actuals: { 'kpi-revenue': '10' } },
+  ])
+  assert.equal(missing.valid, false)
+  assert.equal(missing.persons['s-miss'].valid, false)
+  assert.equal(missing.persons['s-miss'].missingKpiIds.length, master.kpis.length - 1)
+  assert.ok(missing.issues.some((issue) => issue.code === 'actual-missing'))
+
+  const invalidValue = validateSales(master, [
+    { id: 's-bad', name: 'Bad', actuals: { ...fullActuals, 'kpi-revenue': '-5' } },
+  ])
+  assert.equal(invalidValue.valid, false)
+  assert.deepEqual(invalidValue.persons['s-bad'].invalidKpiIds, ['kpi-revenue'])
+  assert.ok(invalidValue.issues.some((issue) => issue.code === 'actual-invalid'))
+
+  const duplicateNames = validateSales(master, [
+    { id: 's-1', name: 'Andi Pratama', actuals: { ...fullActuals } },
+    { id: 's-2', name: '  andi   pratama ', actuals: { ...fullActuals } },
+  ])
+  assert.equal(duplicateNames.valid, false)
+  assert.equal(duplicateNames.persons['s-1'].nameIssue, 'duplicate')
+  assert.ok(duplicateNames.issues.some((issue) => issue.code === 'sales-name-duplicate'))
+
+  const blankName = validateSales(master, [
+    { id: 's-blank', name: '   ', actuals: { ...fullActuals } },
+  ])
+  assert.equal(blankName.valid, false)
+  assert.equal(blankName.persons['s-blank'].nameIssue, 'missing')
+  assert.ok(blankName.issues.some((issue) => issue.code === 'sales-name-missing'))
+
+  const noSales = validateSales(master, [])
+  assert.equal(noSales.valid, false)
+  assert.ok(noSales.issues.some((issue) => issue.code === 'sales-empty'))
+})
+
+test('validateWorkspace menggabungkan aturan master dan sales', () => {
+  const workspace = createDefaultWorkspace()
+  assert.equal(validateWorkspace(workspace).valid, true)
+
+  const broken = {
+    ...workspace,
+    master: { ...workspace.master, period: '' },
+    sales: [{ id: 's1', name: 'Andi', actuals: {} }],
+  }
+  const result = validateWorkspace(broken)
+  assert.equal(result.valid, false)
+  assert.equal(result.master.valid, false)
+  assert.equal(result.sales.valid, false)
+  assert.ok(result.issues.some((issue) => issue.code === 'period-missing'))
+  assert.ok(result.issues.some((issue) => issue.code === 'actual-missing'))
+})
+
+test('createUniqueSalesName dan createUniqueKpiName menghindari nama ganda', () => {
+  assert.equal(createUniqueSalesName([]), 'Sales 1')
+  assert.equal(
+    createUniqueSalesName([
+      { id: 's1', name: 'Andi', actuals: {} },
+      { id: 's2', name: 'Sari', actuals: {} },
+    ]),
+    'Sales 3',
+  )
+  assert.equal(
+    createUniqueSalesName([
+      { id: 's1', name: 'Sales 2', actuals: {} },
+      { id: 's2', name: 'Sari', actuals: {} },
+      { id: 's3', name: 'Budi', actuals: {} },
+    ]),
+    'Sales 4',
+  )
+  assert.equal(
+    createUniqueSalesName([
+      { id: 's1', name: 'Sales 2', actuals: {} },
+      { id: 's2', name: 'Sales 3', actuals: {} },
+      { id: 's3', name: 'Budi', actuals: {} },
+    ]),
+    'Sales 4',
+  )
+  assert.equal(createUniqueKpiName([]), 'Indikator baru')
+  const existing: MasterKpi = { id: 'k1', name: 'Indikator baru', unit: 'Unit', weight: '100', target: '1' }
+  assert.equal(createUniqueKpiName([existing]), 'Indikator baru 2')
+  assert.equal(
+    createUniqueKpiName([existing, { ...existing, id: 'k2', name: 'indikator baru 2' }]),
+    'Indikator baru 3',
+  )
 })

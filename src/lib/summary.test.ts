@@ -75,3 +75,15 @@ test('fakta ringkasan kosong saat belum ada indikator', () => {
     [],
   )
 })
+
+test('narasi dan fakta ringkasan menandai draft saat realisasi belum lengkap', () => {
+  const computed = computeKpis(
+    { capMax: '120', baseBonus: '5000000' },
+    [{ id: 'k1', weight: '100', target: '100', actual: '' }],
+  )
+  const target = { personName: 'Budi', period: 'Q2 2027', kpiNames: ['Omzet'] }
+  const narrative = buildSummaryNarrative(target, computed)
+  assert.match(narrative, /^DRAFT:/)
+  assert.match(narrative, /1 realisasi yang belum diisi/)
+  assert.deepEqual(buildSummaryFacts(target, computed), [])
+})

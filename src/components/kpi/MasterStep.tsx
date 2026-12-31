@@ -23,10 +23,10 @@ import {
   formatNumberId,
   formatRupiahInput,
   formatWeightDelta,
-  masterWeightValid,
   parseNumber,
   sanitizeDecimalInput,
   sanitizeDigitsInput,
+  type MasterValidation,
   type WorkspaceMaster,
 } from '@/lib/kpi'
 import { SchemeNote } from './SchemeNote'
@@ -34,6 +34,7 @@ import { SchemeNote } from './SchemeNote'
 type MasterStepProps = {
   master: WorkspaceMaster
   salesCount: number
+  validation: MasterValidation
   lastAddedKpiId: string | null
   onFocusHandled: () => void
   onChangeSetting: (field: 'period' | 'capMax' | 'baseBonus', value: string) => void
@@ -46,6 +47,7 @@ type MasterStepProps = {
 export function MasterStep({
   master,
   salesCount,
+  validation,
   lastAddedKpiId,
   onFocusHandled,
   onChangeSetting,
@@ -70,7 +72,7 @@ export function MasterStep({
   const capRaw = master.capMax.trim()
   const capEffective = effectiveCapMax(master.capMax)
   const capAdjusted = capRaw !== '' && parseNumber(master.capMax) !== capEffective
-  const weight = masterWeightValid(master.kpis)
+  const weight = validation.weight
   const atKpiLimit = master.kpis.length >= MAX_KPIS
 
   return (
@@ -86,11 +88,43 @@ export function MasterStep({
             yang sama.
           </p>
         </div>
-        <Button type="button" onClick={onNext} className="primary-btn">
+        <Button
+          type="button"
+          onClick={onNext}
+          disabled={!validation.valid}
+          title={
+            validation.valid
+              ? undefined
+              : 'Lengkapi aturan master (periode, bonus, nama/satuan, bobot 100%, target) sebelum lanjut'
+          }
+          className="primary-btn"
+        >
           Lanjut isi sales
           <ArrowRight className="size-4" aria-hidden="true" />
         </Button>
       </header>
+
+      {!validation.valid ? (
+        <div className="notice-banner notice-banner--error" role="status">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <div className="notice-banner__body">
+            <p>
+              <strong>Aturan master belum terpenuhi ({validation.issues.length}).</strong> Hasil
+              KPI belum bisa difinalkan.
+            </p>
+            <ul className="rule-list">
+              {validation.issues.slice(0, 4).map((issue, index) => (
+                <li key={`${issue.code}-${issue.kpiId ?? issue.salesId ?? index}`}>
+                  {issue.message}
+                </li>
+              ))}
+              {validation.issues.length > 4 ? (
+                <li>Dan {validation.issues.length - 4} aturan lain — lihat tanda pada baris.</li>
+              ) : null}
+            </ul>
+          </div>
+        </div>
+      ) : null}
 
       <div className="master-layout">
         <div className="master-main">
@@ -116,8 +150,15 @@ export function MasterStep({
                   placeholder="Contoh: Q1 2027"
                   autoComplete="off"
                   maxLength={40}
-                  className="setting-input"
+                  aria-invalid={!validation.periodValid || undefined}
+                  aria-describedby={!validation.periodValid ? 'master-period-helper' : undefined}
+                  className={cn('setting-input', !validation.periodValid && 'setting-input--error')}
                 />
+                {!validation.periodValid ? (
+                  <p id="master-period-helper" className="field-helper field-helper--error">
+                    Periode evaluasi wajib diisi.
+                  </p>
+                ) : null}
               </div>
 
               <div className="setting-field">
@@ -174,10 +215,25 @@ export function MasterStep({
                     inputMode="numeric"
                     autoComplete="off"
                     placeholder="0"
-                    className="setting-input setting-input--bonus tnum"
+                    aria-invalid={!validation.bonusValid || undefined}
+                    aria-describedby="master-bonus-helper"
+                    className={cn(
+                      'setting-input setting-input--bonus tnum',
+                      !validation.bonusValid && 'setting-input--error',
+                    )}
                   />
                 </div>
-                <p className="field-helper">Dasar insentif sebelum multiplier skor.</p>
+                <p
+                  id="master-bonus-helper"
+                  className={cn(
+                    'field-helper',
+                    !validation.bonusValid && 'field-helper--error',
+                  )}
+                >
+                  {validation.bonusValid
+                    ? 'Dasar insentif sebelum multiplier skor.'
+                    : 'Target bonus penuh wajib lebih dari Rp 0.'}
+                </p>
               </div>
             </div>
           </section>
@@ -239,6 +295,8 @@ export function MasterStep({
                 <TableBody>
                   {master.kpis.map((kpi, index) => {
                     const label = kpi.name.trim() || `indikator baris ${index + 1}`
+                    const issues = validation.rows[kpi.id]
+                    const nameError = issues?.name
                     return (
                       <TableRow key={kpi.id} className="ledger-row master-row">
                         <TableCell className="cell-name" data-label="Indikator">
@@ -250,8 +308,25 @@ export function MasterStep({
                             maxLength={80}
                             autoComplete="off"
                             data-master-kpi-id={kpi.id}
-                            className="cell-input cell-input--name"
+                            aria-invalid={nameError ? true : undefined}
+                            aria-describedby={
+                              nameError ? `master-kpi-name-err-${index}` : undefined
+                            }
+                            className={cn(
+                              'cell-input cell-input--name',
+                              nameError && 'cell-input--invalid',
+                            )}
                           />
+                          {nameError ? (
+                            <p
+                              id={`master-kpi-name-err-${index}`}
+                              className="cell-error"
+                            >
+                              {nameError === 'missing'
+                                ? 'Nama indikator wajib diisi.'
+                                : 'Nama indikator ganda.'}
+                            </p>
+                          ) : null}
                         </TableCell>
                         <TableCell className="cell-unit" data-label="Satuan">
                           <Input
@@ -261,8 +336,17 @@ export function MasterStep({
                             aria-label={`Satuan ${label}`}
                             maxLength={24}
                             autoComplete="off"
-                            className="cell-input"
+                            aria-invalid={issues?.unit ? true : undefined}
+                            aria-describedby={
+                              issues?.unit ? `master-kpi-unit-err-${index}` : undefined
+                            }
+                            className={cn('cell-input', issues?.unit && 'cell-input--invalid')}
                           />
+                          {issues?.unit ? (
+                            <p id={`master-kpi-unit-err-${index}`} className="cell-error">
+                              Satuan wajib diisi.
+                            </p>
+                          ) : null}
                         </TableCell>
                         <TableCell className="cell-num" data-label="Bobot (%)">
                           <Input
@@ -274,8 +358,20 @@ export function MasterStep({
                             autoComplete="off"
                             placeholder="0"
                             aria-label={`Bobot ${label}`}
-                            className="cell-input tnum text-right"
+                            aria-invalid={issues?.weight ? true : undefined}
+                            aria-describedby={
+                              issues?.weight ? `master-kpi-weight-err-${index}` : undefined
+                            }
+                            className={cn(
+                              'cell-input tnum text-right',
+                              issues?.weight && 'cell-input--invalid',
+                            )}
                           />
+                          {issues?.weight ? (
+                            <p id={`master-kpi-weight-err-${index}`} className="cell-error">
+                              Bobot harus &gt; 0.
+                            </p>
+                          ) : null}
                         </TableCell>
                         <TableCell className="cell-num" data-label="Target">
                           <Input
@@ -287,8 +383,20 @@ export function MasterStep({
                             autoComplete="off"
                             placeholder="0"
                             aria-label={`Target ${label}`}
-                            className="cell-input tnum text-right"
+                            aria-invalid={issues?.target ? true : undefined}
+                            aria-describedby={
+                              issues?.target ? `master-kpi-target-err-${index}` : undefined
+                            }
+                            className={cn(
+                              'cell-input tnum text-right',
+                              issues?.target && 'cell-input--invalid',
+                            )}
                           />
+                          {issues?.target ? (
+                            <p id={`master-kpi-target-err-${index}`} className="cell-error">
+                              Target harus &gt; 0.
+                            </p>
+                          ) : null}
                         </TableCell>
                         <TableCell className="cell-action">
                           <Tooltip>
@@ -342,8 +450,17 @@ export function MasterStep({
           <SchemeNote />
           <div className="card flow-note">
             <p className="flow-note__text">
-              <strong>{salesCount} sales</strong> memakai master ini. Setelah indikator dan bobot
-              siap, lanjut isi realisasi tiap sales.
+              {validation.valid ? (
+                <>
+                  <strong>{salesCount} sales</strong> memakai master ini. Aturan master sudah
+                  valid; lanjut isi realisasi tiap sales.
+                </>
+              ) : (
+                <>
+                  <strong>Master belum valid.</strong> Periode, bonus, nama/satuan, bobot 100%,
+                  dan target harus memenuhi aturan sebelum hasil bisa difinalkan.
+                </>
+              )}
             </p>
           </div>
         </aside>

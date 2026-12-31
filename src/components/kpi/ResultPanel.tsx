@@ -13,9 +13,18 @@ type ResultPanelProps = {
   period: string
   computed: SheetComputation
   summaryText: string
+  isFinal: boolean
+  reasons?: string[]
 }
 
-export function ResultPanel({ personName, period, computed, summaryText }: ResultPanelProps) {
+export function ResultPanel({
+  personName,
+  period,
+  computed,
+  summaryText,
+  isFinal,
+  reasons = [],
+}: ResultPanelProps) {
   const {
     status,
     statusLabel,
@@ -37,6 +46,7 @@ export function ResultPanel({ personName, period, computed, summaryText }: Resul
   }, [])
 
   const handleCopy = async () => {
+    if (!isFinal) return
     const ok = await copyToClipboard(summaryText)
     setCopyState(ok ? 'copied' : 'error')
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
@@ -63,21 +73,34 @@ export function ResultPanel({ personName, period, computed, summaryText }: Resul
 
       <div className="result-grid">
         <div className="result-score">
-          <p className="result-label">Skor akhir KPI</p>
+          <p className="result-label">
+            {isFinal ? 'Skor akhir KPI' : 'Skor sementara (draft)'}
+          </p>
           <div className="score-line">
             <span className="score-figure tnum">{formatNumberId(finalScore, 1)}</span>
             <span className="score-unit">%</span>
           </div>
-          <span className={`status-tag status-tag--${status}`}>
-            <span className="status-tag__dot" aria-hidden="true" />
-            {statusLabel}
-          </span>
+          {isFinal ? (
+            <span className={`status-tag status-tag--${status}`}>
+              <span className="status-tag__dot" aria-hidden="true" />
+              {statusLabel}
+            </span>
+          ) : (
+            <span className="status-tag status-tag--draft">
+              <span className="status-tag__dot" aria-hidden="true" />
+              Belum final
+            </span>
+          )}
         </div>
 
         <div className="result-bonus">
           <p className="result-label">Estimasi insentif</p>
-          <p className="bonus-value tnum">{formatRupiah(bonusAmount)}</p>
-          <p className="bonus-note">{bonusNote}</p>
+          <p className="bonus-value tnum">{isFinal ? formatRupiah(bonusAmount) : '—'}</p>
+          <p className="bonus-note">
+            {isFinal
+              ? bonusNote
+              : 'Belum dapat difinalkan. Perbaiki aturan master dan lengkapi seluruh realisasi.'}
+          </p>
         </div>
       </div>
 
@@ -100,27 +123,37 @@ export function ResultPanel({ personName, period, computed, summaryText }: Resul
           </span>
         </div>
 
-        <button type="button" onClick={handleCopy} className="result-copy-btn">
+        <button
+          type="button"
+          onClick={handleCopy}
+          disabled={!isFinal}
+          title={isFinal ? undefined : 'Lengkapi aturan dan data sebelum menyalin ringkasan final'}
+          className="result-copy-btn"
+        >
           {copyState === 'copied' ? (
             <Check className="size-4" strokeWidth={2.3} aria-hidden="true" />
           ) : (
             <Copy className="size-4" aria-hidden="true" />
           )}
           <span aria-live="polite">
-            {copyState === 'copied'
-              ? 'Ringkasan tersalin'
-              : copyState === 'error'
-                ? 'Gagal menyalin — coba lagi'
-                : 'Salin ringkasan'}
+            {!isFinal
+              ? 'Salin ringkasan (belum final)'
+              : copyState === 'copied'
+                ? 'Ringkasan tersalin'
+                : copyState === 'error'
+                  ? 'Gagal menyalin — coba lagi'
+                  : 'Salin ringkasan'}
           </span>
         </button>
       </div>
 
-      {!weightValid ? (
-        <p className="result-warning">
+      {!isFinal ? (
+        <p className="result-warning" role="status">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Total bobot master harus 100%. Perbaiki di langkah Master Data agar insentif final.
+            {reasons.length > 0
+              ? reasons.join(' ')
+              : 'Hasil belum final. Perbaiki aturan master dan lengkapi data sales.'}
           </span>
         </p>
       ) : null}

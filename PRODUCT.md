@@ -13,6 +13,7 @@
 ## What it makes possible
 
 - **Satu master untuk semua sales:** nama, satuan, bobot, dan target indikator tidak diulang per orang; cukup diisi di langkah 1, lalu diisi realisasinya per sales di langkah 2.
+- **Aturan sales yang ditegakkan:** master wajib valid (periode, bonus > Rp 0, minimal 1 indikator, nama & satuan terisi, nama unik, bobot > 0 total 100%, target > 0); sales wajib bernama unik dan semua realisasi terisi angka ≥ 0. Realisasi kosong tidak dianggap nol; hasil, insentif, salin ringkasan, dan cetak/PDF berstatus draft sampai seluruh aturan terpenuhi.
 - Perhitungan capaian per indikator, skor akhir KPI, status tier, dan estimasi insentif per sales secara langsung saat angka diubah.
 - Ringkasan tim: total sales, rata-rata skor, total estimasi insentif, status validitas bobot master.
 - Validasi total bobot 100% dengan peringatan selisih dan tautan perbaikan antar-langkah; skema insentif tiga tier selalu terlihat sebagai acuan saat menyusun bobot/target.
@@ -64,6 +65,11 @@ Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otom
 - `estimasiBonus = targetBonus * multiplier`, dibulatkan ke Rupiah terdekat, format `id-ID`.
 - Data default menghasilkan Andi Pratama 93,87% / Rp 4.693.333 (Memenuhi Sebagian), Sari Dewi 107,63% / Rp 5.381.667 (Optimal), rata-rata tim 100,75%, total Rp 10.075.000.
 - Aksi: tambah/hapus indikator master (hapus ikut memangkas realisasi sales), tambah/hapus sales, undo dalam 7 detik, reset ke template standar dengan konfirmasi, salin ringkasan, salin tautan, cetak/simpan PDF.
+- **Aturan validasi & finalisasi (lapisan gerbang, rumus inti tetap identik):**
+  - Master: periode tidak kosong; `baseBonus` numerik > 0; minimal 1 indikator; `name` dan `unit` tiap indikator terisi; `name` unik setelah trim/lowercase/spasi dinormalkan; `weight` numerik > 0 dan total tepat 100% (toleransi floating-point); `target` numerik > 0. Field yang melanggar ditandai `aria-invalid` + pesan inline; banner merangkum isu; tombol "Lanjut isi sales" nonaktif selama master belum valid.
+  - Sales: minimal 1 sales; `name` terisi dan unik setelah normalisasi yang sama; seluruh realisasi untuk setiap `kpiId` di master wajib terisi angka ≥ 0. String kosong = belum diisi (bukan 0), angka `0` eksplisit = terisi sah. Input realisasi kosong ditandai "Belum diisi" dan skor baris "—"; nama default sales/indikator baru dibuat unik otomatis. Tombol "Lihat KPI & insentif" (atas bawah) nonaktif sampai master valid dan seluruh sales valid; stepper tetap bisa membuka langkah 3 untuk melihat draft.
+  - Finalisasi: status final per sales = master valid dan aturan sales orang tersebut valid. Jika belum final: `ResultPanel` menampilkan "Skor sementara (draft)", status "Belum final", estimasi insentif "—", peringatan alasan, tombol salin nonaktif; `KpiStep` menampilkan total tim "Belum final" dan banner isu; tombol Ringkasan & Cetak/PDF header nonaktif; `PrintSheet` (termasuk Ctrl+P) mencetak "DRAFT — BELUM FINAL" + daftar isu; narasi ringkasan diawali "DRAFT:"; `SummaryDialog` menonaktifkan salin/cetak. Tautan `?s=` tetap boleh disalin untuk kolaborasi draft.
+  - Komputasi pratinjau tetap memakai rumus acuan (realisasi kosong/tidak valid dihitung 0 hanya untuk pratinjau), dengan field tambahan `actualMissing`, `actualInvalid`, `missingKpiIds`, `invalidKpiIds`, `dataComplete`; validator murni tersedia di `validateMaster`, `validateSales`, `validateWorkspace`.
 
 ## Scope and non-goals
 

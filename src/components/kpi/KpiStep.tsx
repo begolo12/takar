@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -15,11 +15,11 @@ import {
   formatPercent,
   formatRupiah,
   formatWeightDelta,
-  masterWeightValid,
   type SalesPerson,
   type SheetComputation,
   type WorkspaceComputation,
   type WorkspaceMaster,
+  type WorkspaceValidation,
 } from '@/lib/kpi'
 import { PeopleList } from './PeopleList'
 import { ResultPanel } from './ResultPanel'
@@ -31,6 +31,7 @@ type KpiStepProps = {
   workspaceComputed: WorkspaceComputation
   computedMap: Map<string, SheetComputation>
   activeComputed: SheetComputation | null
+  validation: WorkspaceValidation
   summaryText: string
   onSelect: (id: string) => void
   onGoSales: () => void
@@ -44,13 +45,52 @@ export function KpiStep({
   workspaceComputed,
   computedMap,
   activeComputed,
+  validation,
   summaryText,
   onSelect,
   onGoSales,
   onGoMaster,
 }: KpiStepProps) {
-  const weight = masterWeightValid(master.kpis)
+  const weight = validation.master.weight
+  const masterValid = validation.master.valid
+  const teamFinal = validation.valid
+  const selectedRules = selected ? validation.sales.persons[selected.id] ?? null : null
+  const selectedFinal = Boolean(selected && activeComputed && masterValid && selectedRules?.valid)
   const selectedName = selected?.name.trim() || 'Sales tanpa nama'
+  const invalidSalesCount = sales.filter(
+    (person) => !validation.sales.persons[person.id]?.valid,
+  ).length
+  const finalIssueParts: string[] = []
+  if (!masterValid) {
+    finalIssueParts.push(
+      `Master: ${validation.master.issues.length} aturan belum terpenuhi`,
+    )
+  }
+  if (sales.length === 0) finalIssueParts.push('belum ada sales')
+  else if (invalidSalesCount > 0) {
+    finalIssueParts.push(`${invalidSalesCount} dari ${sales.length} sales belum lengkap/valid`)
+  }
+  const selectedReasons: string[] = []
+  if (!masterValid) {
+    selectedReasons.push(
+      !weight.weightValid
+        ? `Bobot master harus 100% (selisih ${formatWeightDelta(weight.weightDelta)}).`
+        : `Master belum valid (${validation.master.issues.length} aturan perlu diperbaiki).`,
+    )
+  }
+  if (selectedRules) {
+    if (selectedRules.nameIssue === 'missing') selectedReasons.push('Nama sales wajib diisi.')
+    else if (selectedRules.nameIssue === 'duplicate') {
+      selectedReasons.push('Nama sales ganda; gunakan nama unik.')
+    }
+    if (selectedRules.missingKpiIds.length > 0) {
+      selectedReasons.push(`${selectedRules.missingKpiIds.length} realisasi belum diisi.`)
+    }
+    if (selectedRules.invalidKpiIds.length > 0) {
+      selectedReasons.push(`${selectedRules.invalidKpiIds.length} realisasi tidak valid.`)
+    }
+  }
+
 
   return (
     <section className="step-panel" aria-labelledby="kpi-result-heading">
@@ -78,15 +118,27 @@ export function KpiStep({
         </div>
         <div className="team-stat">
           <span className="team-stat__label">Rata-rata skor</span>
-          <strong className="team-stat__value tnum">
-            {formatPercent(workspaceComputed.averageScore, 1)}
-          </strong>
+          {teamFinal ? (
+            <strong className="team-stat__value tnum">
+              {formatPercent(workspaceComputed.averageScore, 1)}
+            </strong>
+          ) : (
+            <strong className="team-stat__value team-stat__value--small team-stat__value--pending">
+              Belum final
+            </strong>
+          )}
         </div>
         <div className="team-stat">
           <span className="team-stat__label">Total estimasi insentif</span>
-          <strong className="team-stat__value tnum">
-            {formatRupiah(workspaceComputed.totalBonus)}
-          </strong>
+          {teamFinal ? (
+            <strong className="team-stat__value tnum">
+              {formatRupiah(workspaceComputed.totalBonus)}
+            </strong>
+          ) : (
+            <strong className="team-stat__value team-stat__value--small team-stat__value--pending">
+              Belum final
+            </strong>
+          )}
         </div>
         <div className="team-stat">
           <span className="team-stat__label">Bobot master</span>
@@ -103,6 +155,28 @@ export function KpiStep({
         </div>
       </section>
 
+      {!teamFinal ? (
+        <div className="notice-banner notice-banner--error" role="status">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <div className="notice-banner__body">
+            <p>
+              <strong>Hasil tim belum final.</strong> {finalIssueParts.join('. ')}. Selesaikan
+              aturan agar skor dan insentif bisa difinalkan.
+            </p>
+          </div>
+          {!masterValid ? (
+            <button type="button" onClick={onGoMaster} className="notice-link">
+              Perbaiki master
+            </button>
+          ) : null}
+          {!validation.sales.valid ? (
+            <button type="button" onClick={onGoSales} className="notice-link">
+              Lengkapi data sales
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="work-split">
         <PeopleList
           title="Pilih sales"
@@ -110,6 +184,8 @@ export function KpiStep({
           computedMap={computedMap}
           selectedId={selected?.id ?? null}
           onSelect={onSelect}
+          personValidation={validation.sales.persons}
+          masterValid={masterValid}
         />
 
         {!selected || !activeComputed ? (
@@ -133,6 +209,8 @@ export function KpiStep({
               period={master.period}
               computed={activeComputed}
               summaryText={summaryText}
+              isFinal={selectedFinal}
+              reasons={selectedReasons}
             />
 
             <section className="card breakdown-card" aria-label={`Rincian KPI ${selectedName}`}>
@@ -143,9 +221,9 @@ export function KpiStep({
                     Capaian per indikator dari master data; ubah realisasi di langkah 2.
                   </p>
                 </div>
-                {!weight.weightValid ? (
+                {!masterValid ? (
                   <Button type="button" variant="outline" onClick={onGoMaster} className="ghost-btn">
-                    Perbaiki bobot
+                    Perbaiki master
                   </Button>
                 ) : null}
               </div>
@@ -185,6 +263,7 @@ export function KpiStep({
                             ? 'bar-fill--warn'
                             : 'bar-fill--low'
                       const barWidth = Math.min(Math.max(row.rawPct, 0), 100)
+                      const actualBlank = row.actualMissing || row.actualInvalid
                       return (
                         <TableRow key={kpi.id} className="ledger-row">
                           <TableCell className="cell-name" data-label="Indikator">
@@ -202,45 +281,59 @@ export function KpiStep({
                             <span className="cell-static tnum">{formatNumberId(row.target)}</span>
                           </TableCell>
                           <TableCell className="cell-actual" data-label="Realisasi">
-                            <span className="cell-static tnum">{formatNumberId(row.actual)}</span>
+                            {row.actualMissing ? (
+                              <span className="ach-missing">Belum diisi</span>
+                            ) : row.actualInvalid ? (
+                              <span className="ach-missing">Tidak valid</span>
+                            ) : (
+                              <span className="cell-static tnum">{formatNumberId(row.actual)}</span>
+                            )}
                           </TableCell>
                           <TableCell className="cell-ach" data-label="Capaian">
-                            <div className="ach-inner">
-                              <div className="ach-top">
-                                <span className="ach-pct tnum">
-                                  {formatPercent(row.rawPct, 1)}
-                                </span>
-                                {row.isCapped ? (
-                                  <span className="ach-cap-note">
-                                    batas {formatNumberId(row.cappedPct)}%
+                            {actualBlank ? (
+                              <span className="ach-missing">—</span>
+                            ) : (
+                              <div className="ach-inner">
+                                <div className="ach-top">
+                                  <span className="ach-pct tnum">
+                                    {formatPercent(row.rawPct, 1)}
                                   </span>
-                                ) : null}
-                              </div>
-                              <div
-                                className="bar-track"
-                                role="progressbar"
-                                aria-label={`Capaian ${label}`}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={Math.round(barWidth)}
-                                aria-valuetext={formatPercent(row.rawPct, 1)}
-                              >
+                                  {row.isCapped ? (
+                                    <span className="ach-cap-note">
+                                      batas {formatNumberId(row.cappedPct)}%
+                                    </span>
+                                  ) : null}
+                                </div>
                                 <div
-                                  className={cn('bar-fill', fill)}
-                                  style={{ width: `${barWidth}%` }}
-                                />
+                                  className="bar-track"
+                                  role="progressbar"
+                                  aria-label={`Capaian ${label}`}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(barWidth)}
+                                  aria-valuetext={formatPercent(row.rawPct, 1)}
+                                >
+                                  <div
+                                    className={cn('bar-fill', fill)}
+                                    style={{ width: `${barWidth}%` }}
+                                  />
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </TableCell>
                           <TableCell className="cell-score" data-label="Skor">
-                            <span
-                              className={cn(
-                                'score-value tnum',
-                                row.weightedScore === 0 && 'score-value--zero',
-                              )}
-                            >
-                              {formatNumberId(row.weightedScore, 2)}
-                            </span>
+                            {actualBlank ? (
+                              <span className="score-value score-value--zero tnum">—</span>
+                            ) : (
+                              <span
+                                className={cn(
+                                  'score-value tnum',
+                                  row.weightedScore === 0 && 'score-value--zero',
+                                )}
+                              >
+                                {formatNumberId(row.weightedScore, 2)}
+                              </span>
+                            )}
                           </TableCell>
                         </TableRow>
                       )
@@ -257,7 +350,9 @@ export function KpiStep({
                       <TableCell colSpan={2} />
                       <TableCell className="cell-ach" />
                       <TableCell className="cell-score foot-total tnum">
-                        {formatNumberId(activeComputed.finalScore, 2)}
+                        {activeComputed.dataComplete
+                          ? formatNumberId(activeComputed.finalScore, 2)
+                          : '—'}
                       </TableCell>
                     </TableRow>
                   </TableFooter>

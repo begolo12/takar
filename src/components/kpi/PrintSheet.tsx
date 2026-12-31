@@ -4,7 +4,7 @@ import {
   formatPercent,
   formatRupiah,
   formatWeightDelta,
-  masterWeightValid,
+  validateWorkspace,
   type SalesPerson,
   type SheetComputation,
   type Workspace,
@@ -26,8 +26,16 @@ type PrintSheetProps = {
 /** Lembar cetak A4 khusus; disembunyikan di layar dan hanya tampil saat @media print. */
 export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
   const { master } = workspace
-  const weight = masterWeightValid(master.kpis)
+  const validation = validateWorkspace(workspace)
+  const weight = validation.master.weight
   const personName = selected?.name.trim() || 'Sales tanpa nama'
+  const selectedRules = selected ? validation.sales.persons[selected.id] ?? null : null
+  const isFinal = selected
+    ? validation.master.valid && selectedRules?.valid === true
+    : validation.master.valid
+  const draftIssues = selected
+    ? [...validation.master.issues, ...(selectedRules?.issues ?? [])]
+    : validation.master.issues
 
   return (
     <div className="print-sheet" aria-hidden="true">
@@ -42,6 +50,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
         <div className="print-head__meta">
           <div>{master.period.trim() || '—'}</div>
           <div>{selected ? personName : 'Master Data'}</div>
+          {!isFinal ? <div className="print-draft">DRAFT — BELUM FINAL</div> : null}
         </div>
       </header>
 
@@ -49,14 +58,18 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
         <>
           <section className="print-summary" aria-label="Ringkasan hasil">
             <div className="print-summary__item print-summary__item--score">
-              <span>Skor akhir KPI</span>
+              <span>{isFinal ? 'Skor akhir KPI' : 'Skor sementara (draft)'}</span>
               <strong>{formatNumberId(computed.finalScore, 1)}%</strong>
-              <em>{computed.statusLabel}</em>
+              <em>{isFinal ? computed.statusLabel : 'Belum final'}</em>
             </div>
             <div className="print-summary__item">
               <span>Estimasi insentif</span>
-              <strong>{formatRupiah(computed.bonusAmount)}</strong>
-              <em>Target bonus {formatRupiah(computed.baseBonus)}</em>
+              <strong>{isFinal ? formatRupiah(computed.bonusAmount) : '—'}</strong>
+              <em>
+                {isFinal
+                  ? `Target bonus ${formatRupiah(computed.baseBonus)}`
+                  : 'Belum dapat difinalkan'}
+              </em>
             </div>
             <div className="print-summary__item">
               <span>Total bobot</span>
@@ -70,7 +83,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
             <div className="print-summary__item">
               <span>Batas maks. skor</span>
               <strong>{formatNumberId(effectiveCapMax(master.capMax))}%</strong>
-              <em>{computed.bonusNote}</em>
+              <em>{isFinal ? computed.bonusNote : 'Hasil belum final'}</em>
             </div>
           </section>
 
@@ -90,18 +103,30 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
               {master.kpis.map((kpi, index) => {
                 const row = computed.rows.find((item) => item.id === kpi.id)
                 if (!row) return null
+                const actualBlank = row.actualMissing || row.actualInvalid
                 return (
                   <tr key={kpi.id}>
                     <td>{kpi.name.trim() || `Indikator ${index + 1}`}</td>
                     <td>{kpi.unit.trim() || '—'}</td>
                     <td className="num tnum">{formatNumberId(row.weight)}%</td>
                     <td className="num tnum">{formatNumberId(row.target)}</td>
-                    <td className="num tnum">{formatNumberId(row.actual)}</td>
                     <td className="num tnum">
-                      {formatPercent(row.rawPct, 1)}
-                      {row.isCapped ? ` (batas ${formatNumberId(row.cappedPct)}%)` : ''}
+                      {row.actualMissing
+                        ? 'Belum diisi'
+                        : row.actualInvalid
+                          ? 'Tidak valid'
+                          : formatNumberId(row.actual)}
                     </td>
-                    <td className="num tnum">{formatNumberId(row.weightedScore, 2)}</td>
+                    <td className="num tnum">
+                      {actualBlank
+                        ? '—'
+                        : `${formatPercent(row.rawPct, 1)}${
+                            row.isCapped ? ` (batas ${formatNumberId(row.cappedPct)}%)` : ''
+                          }`}
+                    </td>
+                    <td className="num tnum">
+                      {actualBlank ? '—' : formatNumberId(row.weightedScore, 2)}
+                    </td>
                   </tr>
                 )
               })}
@@ -111,7 +136,9 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
                 <td colSpan={2}>Total</td>
                 <td className="num tnum">{formatNumberId(computed.totalWeight)}%</td>
                 <td colSpan={3} />
-                <td className="num tnum">{formatNumberId(computed.finalScore, 2)}</td>
+                <td className="num tnum">
+                  {computed.dataComplete ? formatNumberId(computed.finalScore, 2) : '—'}
+                </td>
               </tr>
             </tfoot>
           </table>
@@ -167,6 +194,19 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
           </table>
         </>
       )}
+
+      {!isFinal && draftIssues.length > 0 ? (
+        <section className="print-issues" aria-label="Aturan yang belum terpenuhi">
+          <h3>Belum final — aturan yang belum terpenuhi</h3>
+          <ul>
+            {draftIssues.slice(0, 6).map((issue, index) => (
+              <li key={`${issue.code}-${issue.kpiId ?? issue.salesId ?? index}`}>
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="print-scheme" aria-label="Skema insentif">
         <h3>Skema insentif</h3>

@@ -53,15 +53,28 @@ export function buildSummaryNarrative(target: SummaryTarget, computed: SheetComp
   const weightLine = computed.weightValid
     ? `Total bobot indikator ${formatNumberId(computed.totalWeight)}% dan sudah valid.`
     : `Total bobot indikator saat ini ${formatNumberId(computed.totalWeight)}% (selisih ${formatWeightDelta(computed.weightDelta)}) — perbaiki bobot master ke 100% sebelum ringkasan difinalkan.`
-  return `${opening} ${weightLine}`
+  const missingCount = computed.missingKpiIds?.length ?? 0
+  const invalidCount = computed.invalidKpiIds?.length ?? 0
+  const dataLine =
+    computed.dataComplete || computed.rows.length === 0
+      ? ''
+      : ` ${
+          missingCount > 0
+            ? `Masih ada ${missingCount} realisasi yang belum diisi`
+            : 'Ada realisasi yang tidak valid'
+        }${invalidCount > 0 && missingCount > 0 ? ` dan ${invalidCount} nilai tidak valid` : ''} — hasil belum final sampai seluruh realisasi sales dilengkapi.`
+  const isDraft = !computed.weightValid || !computed.dataComplete
+  return `${isDraft ? 'DRAFT: ' : ''}${opening} ${weightLine}${dataLine}`
 }
 
 export function buildSummaryFacts(target: SummaryTarget, computed: SheetComputation): SummaryFact[] {
   if (target.kpiNames.length === 0) return []
-  const rows = computed.rows.map((row, index) => ({
-    row,
-    name: target.kpiNames[index]?.trim() || 'Tanpa nama',
-  }))
+  const rows = computed.rows
+    .map((row, index) => ({
+      row,
+      name: target.kpiNames[index]?.trim() || 'Tanpa nama',
+    }))
+    .filter((item) => !item.row.actualMissing && !item.row.actualInvalid)
   const facts: SummaryFact[] = []
 
   const strongest = [...rows].sort((a, b) => b.row.weightedScore - a.row.weightedScore)[0]

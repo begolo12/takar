@@ -477,6 +477,14 @@
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+.primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.primary-btn:disabled:hover {
+  background: var(--brand);
+  color: #fff9f0;
+}
 
 .ghost-btn {
   height: 38px;
@@ -562,6 +570,16 @@
 .field-helper--warn {
   color: var(--amber);
 }
+.field-helper--error {
+  color: var(--brick);
+}
+.field-error {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--brick);
+}
 
 /* ---------- master data step ---------- */
 
@@ -625,6 +643,10 @@
 }
 .setting-input--warn {
   border-bottom-color: var(--amber);
+}
+.setting-input--error {
+  border-bottom-color: var(--brick);
+  background: color-mix(in srgb, var(--brick-soft) 45%, transparent);
 }
 .setting-input--cap {
   padding-right: 22px;
@@ -695,6 +717,18 @@
   font-size: 12px;
   line-height: 1.45;
   color: var(--ink-mute);
+}
+.scheme-rules {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.scheme-rules__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-soft);
 }
 .scheme-foot {
   margin: 12px 0 0;
@@ -868,6 +902,25 @@
   font-weight: 500;
   max-width: 94px;
   margin-left: auto;
+}
+.cell-input--invalid,
+.cell-input--invalid:hover {
+  border-color: var(--brick);
+  border-bottom-color: var(--brick);
+  background: color-mix(in srgb, var(--brick-soft) 50%, transparent);
+}
+.cell-error {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--brick);
+}
+.ach-missing {
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--brick);
 }
 .master-table .cell-input {
   max-width: 100%;
@@ -1169,6 +1222,9 @@
 .status-dot--below {
   background: var(--brick);
 }
+.status-dot--draft {
+  background: var(--ink-mute);
+}
 .person-chevron {
   color: var(--ink-mute);
   opacity: 0.5;
@@ -1245,6 +1301,13 @@
   white-space: nowrap;
   line-height: 1.1;
 }
+.mini-stat__value--draft {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-mute);
+  line-height: 1.25;
+}
 
 .detail-delete {
   width: 38px;
@@ -1291,6 +1354,37 @@
 .notice-banner p {
   margin: 0;
   flex: 1 1 320px;
+}
+.notice-banner--error {
+  background: var(--brick-soft);
+  border-color: color-mix(in srgb, var(--brick) 28%, transparent);
+  color: var(--brick);
+}
+.notice-banner--error .notice-link {
+  color: var(--brick);
+}
+.notice-banner--error .notice-link:focus-visible {
+  outline-color: var(--brick);
+}
+.notice-banner--inline {
+  margin: 0 0 12px;
+  align-items: flex-start;
+}
+.notice-banner__body {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.notice-banner__body p {
+  flex: initial;
+}
+.rule-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .notice-link {
   font-size: 12.5px;
@@ -1433,6 +1527,11 @@
   background: rgba(244, 165, 141, 0.1);
   border-color: rgba(244, 165, 141, 0.28);
 }
+.status-tag--draft {
+  color: #e9dfcd;
+  background: rgba(233, 223, 205, 0.1);
+  border-color: rgba(233, 223, 205, 0.3);
+}
 
 .result-bonus {
   padding-left: 20px;
@@ -1521,6 +1620,13 @@
   outline: 2px solid #f4a58d;
   outline-offset: 2px;
 }
+.result-copy-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.result-copy-btn:disabled:hover {
+  background: #fbf5e9;
+}
 
 .result-warning {
   display: flex;
@@ -1578,6 +1684,9 @@
 }
 .team-stat__value--bad {
   color: var(--brick);
+}
+.team-stat__value--pending {
+  color: var(--ink-mute);
 }
 
 .breakdown-card {
@@ -2048,6 +2157,32 @@
     font-size: 8.5pt;
     color: #414a42;
     line-height: 1.4;
+  }
+  .print-draft {
+    margin-top: 2px;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #9e3826;
+  }
+  .print-issues {
+    border: 1px solid #b98a7e;
+    border-radius: 4px;
+    background: #f4dbd5;
+    padding: 6px 9px;
+    margin-bottom: 8px;
+    color: #5c2217;
+  }
+  .print-issues h3 {
+    margin: 0 0 3px;
+    font-size: 8.5pt;
+    font-weight: 700;
+  }
+  .print-issues ul {
+    margin: 0;
+    padding-left: 14px;
+    font-size: 7.5pt;
+    line-height: 1.35;
   }
 
   .print-summary {
