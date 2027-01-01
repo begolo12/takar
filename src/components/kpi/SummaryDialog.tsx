@@ -17,6 +17,8 @@ type SummaryDialogProps = {
   onOpenChange: (open: boolean) => void
   personName: string
   period: string
+  personCode?: string
+  targetFactor?: string
   kpiNames: string[]
   computed: SheetComputation
   isFinal?: boolean
@@ -29,6 +31,8 @@ export function SummaryDialog({
   onOpenChange,
   personName,
   period,
+  personCode,
+  targetFactor,
   kpiNames,
   computed,
   isFinal = true,
@@ -45,7 +49,7 @@ export function SummaryDialog({
     }
   }, [])
 
-  const target = { personName, period, kpiNames }
+  const target = { personName, period, kpiNames, personCode, targetFactor }
   const baseNarrative = buildSummaryNarrative(target, computed)
   const narrative =
     isFinal || baseNarrative.startsWith('DRAFT:')

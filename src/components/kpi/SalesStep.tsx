@@ -23,7 +23,9 @@ import {
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  normalizePayoutPolicy,
   sanitizeDecimalInput,
+  sanitizeKindInput,
   type SalesPerson,
   type SheetComputation,
   type WorkspaceMaster,
@@ -43,7 +45,11 @@ type SalesStepProps = {
   onSelect: (id: string) => void
   onAddSales: () => void
   onDeleteSales: (id: string) => void
-  onRenameSales: (id: string, name: string) => void
+  onUpdateSalesProfile: (
+    id: string,
+    field: 'name' | 'code' | 'targetFactor',
+    value: string,
+  ) => void
   onUpdateActual: (salesId: string, kpiId: string, value: string) => void
   onGoMaster: () => void
   onNext: () => void
@@ -61,7 +67,7 @@ export function SalesStep({
   onSelect,
   onAddSales,
   onDeleteSales,
-  onRenameSales,
+  onUpdateSalesProfile,
   onUpdateActual,
   onGoMaster,
   onNext,
@@ -94,6 +100,7 @@ export function SalesStep({
         : undefined
   const missingCount = selectedRules?.missingKpiIds.length ?? 0
   const invalidCount = selectedRules?.invalidKpiIds.length ?? 0
+  const payout = normalizePayoutPolicy(master.payout)
 
   return (
     <section className="step-panel" aria-labelledby="sales-heading">
@@ -175,7 +182,7 @@ export function SalesStep({
                 <Input
                   id="sales-name"
                   value={selected.name}
-                  onChange={(event) => onRenameSales(selected.id, event.target.value)}
+                  onChange={(event) => onUpdateSalesProfile(selected.id, 'name', event.target.value)}
                   placeholder="Nama sales"
                   autoComplete="off"
                   maxLength={60}
@@ -235,6 +242,70 @@ export function SalesStep({
               </Tooltip>
             </div>
 
+            <div className="sales-profile-grid">
+              <div className="editor-field">
+                <label htmlFor="sales-code" className="field-label">
+                  Kode sales
+                </label>
+                <Input
+                  id="sales-code"
+                  value={selected.code}
+                  onChange={(event) =>
+                    onUpdateSalesProfile(selected.id, 'code', event.target.value)
+                  }
+                  placeholder="SLS-001"
+                  autoComplete="off"
+                  maxLength={24}
+                  aria-invalid={selectedRules?.codeIssue ? true : undefined}
+                  aria-describedby={selectedRules?.codeIssue ? 'sales-code-error' : undefined}
+                  className={cn('cell-input', selectedRules?.codeIssue && 'cell-input--invalid')}
+                />
+                {selectedRules?.codeIssue ? (
+                  <p id="sales-code-error" className="cell-error">
+                    {selectedRules.codeIssue === 'missing'
+                      ? 'Kode sales wajib diisi.'
+                      : 'Kode sales sudah dipakai sales lain.'}
+                  </p>
+                ) : null}
+              </div>
+              <div className="editor-field">
+                <label htmlFor="sales-factor" className="field-label">
+                  Faktor target (×)
+                </label>
+                <Input
+                  id="sales-factor"
+                  value={selected.targetFactor}
+                  onChange={(event) =>
+                    onUpdateSalesProfile(
+                      selected.id,
+                      'targetFactor',
+                      sanitizeDecimalInput(event.target.value),
+                    )
+                  }
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="1"
+                  aria-invalid={!selectedRules?.factorValid ? true : undefined}
+                  aria-describedby={
+                    !selectedRules?.factorValid ? 'sales-factor-error' : 'sales-factor-helper'
+                  }
+                  className={cn(
+                    'cell-input tnum',
+                    !selectedRules?.factorValid && 'cell-input--invalid',
+                  )}
+                />
+                {!selectedRules?.factorValid ? (
+                  <p id="sales-factor-error" className="cell-error">
+                    Faktor target harus 0,01–2.
+                  </p>
+                ) : (
+                  <p id="sales-factor-helper" className="field-helper">
+                    1 = target penuh; 0,5 = prorata setengah periode/wilayah.
+                  </p>
+                )}
+              </div>
+            </div>
+
             {master.kpis.length === 0 ? (
               <div className="empty-state">
                 <p className="empty-title">Indikator master belum ada</p>
@@ -248,8 +319,8 @@ export function SalesStep({
             ) : (
               <>
                 <p className="detail-hint">
-                  Isi realisasi aktual {selectedName}. Semua indikator wajib diisi angka ≥ 0; target
-                  dan bobot dikunci dari master data.
+                  Isi realisasi aktual {selectedName}. Target efektif mengikuti faktor sales;
+                  bobot dan gate dikunci dari master data.
                 </p>
 
                 {missingCount > 0 || invalidCount > 0 ? (
@@ -284,7 +355,7 @@ export function SalesStep({
                       const fill =
                         row.rawPct >= 100
                           ? 'bar-fill--ok'
-                          : row.rawPct >= 85
+                          : row.rawPct >= payout.bonusThresholdPct
                             ? 'bar-fill--warn'
                             : 'bar-fill--low'
                       const barWidth = Math.min(Math.max(row.rawPct, 0), 100)
@@ -293,6 +364,17 @@ export function SalesStep({
                         <TableRow key={kpi.id} className="ledger-row actual-row">
                           <TableCell className="cell-name" data-label="Indikator">
                             <span className="cell-static cell-static--name">{kpi.name.trim() || '—'}</span>
+                            {kpi.gate !== 'none' ? (
+                              <span
+                                className={cn(
+                                  'gate-chip',
+                                  kpi.gate === 'critical' && 'gate-chip--critical',
+                                )}
+                              >
+                                Gate {kpi.gate === 'critical' ? 'kritis' : 'wajib'} ≥{' '}
+                                {formatNumberId(row.gateMinPct ?? 0)}%
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="cell-unit" data-label="Satuan">
                             <span className="cell-static">{kpi.unit.trim() || '—'}</span>
@@ -300,8 +382,22 @@ export function SalesStep({
                           <TableCell className="cell-bobot" data-label="Bobot">
                             <span className="cell-static tnum">{formatNumberId(row.weight)}%</span>
                           </TableCell>
-                          <TableCell className="cell-target" data-label="Target">
-                            <span className="cell-static tnum">{formatNumberId(row.target)}</span>
+                          <TableCell className="cell-target" data-label="Target efektif">
+                            <span
+                              className="cell-static tnum"
+                              title={
+                                row.masterTarget !== row.target
+                                  ? `Target master ${formatNumberId(row.masterTarget)}`
+                                  : undefined
+                              }
+                            >
+                              {formatNumberId(row.target)}
+                            </span>
+                            {row.masterTarget !== row.target ? (
+                              <span className="ach-cap-note">
+                                master {formatNumberId(row.masterTarget)}
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="cell-actual" data-label="Realisasi">
                             <Input
@@ -310,10 +406,10 @@ export function SalesStep({
                                 onUpdateActual(
                                   selected.id,
                                   kpi.id,
-                                  sanitizeDecimalInput(event.target.value),
+                                  sanitizeKindInput(event.target.value, kpi.kind),
                                 )
                               }
-                              inputMode="decimal"
+                              inputMode={kpi.kind === 'count' ? 'numeric' : 'decimal'}
                               autoComplete="off"
                               placeholder="—"
                               aria-label={`Realisasi ${label} untuk ${selectedName}`}
@@ -343,9 +439,15 @@ export function SalesStep({
                                   <span className="ach-pct tnum">
                                     {formatPercent(row.rawPct, 1)}
                                   </span>
-                                  {row.isCapped ? (
+                                  {row.gateStatus === 'fail-critical' ? (
+                                    <span className="ach-missing">gate kritis gagal</span>
+                                  ) : row.gateStatus === 'fail-required' ? (
+                                    <span className="ach-missing">gate wajib gagal</span>
+                                  ) : row.isAnomaly ? (
+                                    <span className="ach-cap-note">perlu cek · sangat tinggi</span>
+                                  ) : row.isCapped ? (
                                     <span className="ach-cap-note">
-                                      batas {formatNumberId(row.cappedPct)}%
+                                      efektif {formatPercent(row.effectivePct, 1)}
                                     </span>
                                   ) : null}
                                 </div>
@@ -406,7 +508,9 @@ export function SalesStep({
                 <div className="detail-foot">
                   <p>
                     {selectedValid
-                      ? `Nama unik, bobot ${formatNumberId(weight.totalWeight)}% valid, dan semua realisasi terisi. Hasil siap difinalkan.`
+                      ? selectedComputed && selectedComputed.punishmentReasons.length > 0
+                        ? `Data valid. Punishment diterapkan: ${selectedComputed.punishmentReasons.join(' ')}`
+                        : `Nama/kode unik, bobot ${formatNumberId(weight.totalWeight)}% valid, dan semua realisasi terisi. Benefit siap dihitung final.`
                       : !masterValid
                         ? `Hasil masih draft — aturan master belum valid${
                             !weight.weightValid

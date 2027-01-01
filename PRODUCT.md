@@ -15,61 +15,72 @@
 - **Satu master untuk semua sales:** nama, satuan, bobot, dan target indikator tidak diulang per orang; cukup diisi di langkah 1, lalu diisi realisasinya per sales di langkah 2.
 - **Aturan sales yang ditegakkan:** master wajib valid (periode, bonus > Rp 0, minimal 1 indikator, nama & satuan terisi, nama unik, bobot > 0 total 100%, target > 0); sales wajib bernama unik dan semua realisasi terisi angka ≥ 0. Realisasi kosong tidak dianggap nol; hasil, insentif, salin ringkasan, dan cetak/PDF berstatus draft sampai seluruh aturan terpenuhi.
 - Perhitungan capaian per indikator, skor akhir KPI, status tier, dan estimasi insentif per sales secara langsung saat angka diubah.
-- Ringkasan tim: total sales, rata-rata skor, total estimasi insentif, status validitas bobot master.
-- Validasi total bobot 100% dengan peringatan selisih dan tautan perbaikan antar-langkah; skema insentif tiga tier selalu terlihat sebagai acuan saat menyusun bobot/target.
+- Ringkasan tim valid-only: total sales, jumlah sales final, rata-rata skor final, total insentif final, status validitas bobot master.
+- Validasi total bobot 100% dengan peringatan selisih dan tautan perbaikan antar-langkah; skema benefit & punishment selalu terlihat sebagai acuan saat menyusun kebijakan dan bobot/target.
 - Simulasi skenario ("apa jika realisasi naik/turun") tanpa merusak data rapat karena ada reset ke template standar.
-- Penyimpanan otomatis di perangkat (localStorage `kpi-sales-calculator.workspace.v2`, fallback `takar.workspace.v2`/`takar.sheet.v1`) + sinkronisasi cloud ke Neon Postgres (project `takar`, region Singapura `aws-ap-southeast-1`) lewat `/api/sheet`; lembar dapat dibuka ulang lewat tautan `?s=<id>`, dengan fallback lokal saat cloud tidak tersedia.
-- Output cetak A4 yang bersih (satu halaman) per sales terpilih atau lembar master.
-- Ringkasan evaluasi siap-bagikan: dialog berisi narasi skor/status/insentif sales terpilih, kontribusi terbesar, capaian terendah, salin ke papan klip, salin tautan lembar, dan aksi cetak.
+- Penyimpanan otomatis di perangkat (localStorage `kpi-sales-calculator.workspace.v3`, fallback `kpi-sales-calculator.workspace.v2`/`takar.workspace.v2`/`takar.sheet.v1` yang dimigrasikan ke v3) + sinkronisasi cloud ke Neon Postgres (project `takar`, region Singapura `aws-ap-southeast-1`) lewat `/api/sheet`; API memigrasikan payload lama dan mengembalikan ringkasan validasi server-side.
+- Output cetak A4 satu halaman per sales terpilih atau lembar master, dilengkapi jejak benefit & punishment.
+- Ringkasan evaluasi siap-bagikan: narasi skor/status/insentif, kontribusi terbesar, capaian terendah, gate gagal, kekurangan poin, bagian yang ditahan, salin ke papan klip/tautan, dan aksi cetak.
 
 ## Alur & model data
 
-1. **Master Data** — pengaturan evaluasi (`period`, `capMax`, `baseBonus`) + daftar `master.kpis` (nama, satuan, bobot, target). Tombol "Lanjut isi sales".
-2. **Isi Sales** — daftar `sales` (nama + `actuals: Record<kpiId, string>`). Tambah sales, pilih sales, isi realisasi, lihat skor & estimasi live. Tombol "Lihat KPI & insentif".
-3. **KPI & Insentif** — pilih sales, lihat panel hasil gelap (skor akhir, status, insentif, validitas bobot), tabel rincian read-only, salin ringkasan, buka dialog ringkasan, atau cetak/PDF.
+1. **Master Data** — pengaturan evaluasi (`period`, `capMax`, `baseBonus`), kebijakan payout (`master.payout`), dan kartu editor `master.kpis` (nama, satuan, tipe, arah, gate + batas, bobot, target). Tombol "Lanjut isi sales".
+2. **Isi Sales** — daftar `sales` (nama, kode unik, faktor target, `actuals: Record<kpiId, string>`). Tambah sales, pilih sales, isi realisasi menurut tipe KPI, lihat skor & estimasi live. Tombol "Lihat KPI & insentif".
+3. **KPI & Insentif** — pilih sales, lihat panel hasil gelap (skor final, status termasuk Dibatasi Gate, insentif final, multiplier sesudah cap/gate, alasan benefit/punishment), tabel rincian read-only, salin ringkasan, buka dialog ringkasan, atau cetak/PDF.
 
-Model workspace v2:
+Model workspace v3:
 
 ```ts
 type Workspace = {
-  version: 2
+  version: 3
   master: {
-    period: string
-    capMax: string
-    baseBonus: string
-    kpis: Array<{ id: string; name: string; unit: string; weight: string; target: string }>
+    period: string; capMax: string; baseBonus: string
+    payout: {
+      bonusThresholdPct: string; maxMultiplierPct: string
+      overTargetFactorPct: string; requiredGateCapPct: string
+    }
+    kpis: Array<{
+      id: string; name: string; unit: string
+      kind: 'percent' | 'count' | 'money' | 'decimal'
+      direction: 'higher' | 'lower'
+      gate: 'none' | 'required' | 'critical'
+      gateMinPct: string; weight: string; target: string
+    }>
   }
-  sales: Array<{ id: string; name: string; actuals: Record<string, string> }>
+  sales: Array<{
+    id: string; name: string; code: string; targetFactor: string
+    actuals: Record<string, string>
+  }>
 }
 ```
 
-Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otomatis menjadi workspace v2 dengan satu sales bernama `meta.salesName`; data `takar.workspace.v2` juga dibaca sebagai fallback. Batas: 100 indikator master, 50 sales, payload cloud ≤128 KB.
+Data v2/v1 lama dimigrasikan otomatis menjadi workspace v3 (tipe & gate terinferensi, kode sales unik dibuat, faktor 1, kebijakan payout default). Batas struktur: 100 indikator master, 50 sales, payload cloud ≤128 KB; aturan final menuntut minimal 3 indikator dan bobot per KPI ≤ 60%.
 
-## Core rules (from the provided template)
+## Core rules v3 (redesign benefit & punishment)
 
-- Pengaturan global: Periode Evaluasi (default "Q1 2027"), Batas Maks. Skor per Indikator 100–200% (default 120%; kosong/0 → 120%), Target Bonus/Komisi Penuh (default Rp 5.000.000).
-- Indikator default (nama | satuan | bobot | target):
-  1. Revenue / Omzet Penjualan | Rp Juta | 40 | 500
-  2. Gross Profit Margin (GPM) | % | 15 | 20
-  3. Akuisisi Klien Baru (PO Baru) | Klien | 15 | 4
-  4. Collection Rate (Piutang Lancar) | % | 15 | 90
-  5. Conversion Rate (Quotation ke PO) | % | 10 | 25
-  6. Kepatuhan CRM & Laporan | Minggu | 5 | 4
-- Sales contoh: **Andi Pratama** (realisasi 460 | 21 | 3 | 88 | 26 | 4) dan **Sari Dewi** (realisasi 520 | 22 | 5 | 92 | 28 | 4).
-- `capaianMentah = target > 0 ? (realisasi / target) * 100 : 0`
-- `capaianTerbatas = min(capaianMentah, batasMaks)`
-- `skorBaris = (capaianTerbatas / 100) * bobot`
-- `skorAkhirKPI = jumlah skorBaris`
-- Total bobot valid bila tepat 100% (toleransi floating-point kecil); selain itu tampilkan peringatan selisih.
-- Status & multiplier bonus: ≥100% Optimal (multiplier = skor/100); 85–<100% Memenuhi Sebagian (multiplier = skor/100); <85% Di Bawah Target (bonus Rp 0).
-- `estimasiBonus = targetBonus * multiplier`, dibulatkan ke Rupiah terdekat, format `id-ID`.
-- Data default menghasilkan Andi Pratama 93,87% / Rp 4.693.333 (Memenuhi Sebagian), Sari Dewi 107,63% / Rp 5.381.667 (Optimal), rata-rata tim 100,75%, total Rp 10.075.000.
+- Pengaturan global: Periode Evaluasi (default "Q1 2027"), Batas Maks. Capaian per Indikator 100–200% (default 120%; kosong/0 → 120%), Target Bonus Penuh (default Rp 5.000.000), dan kebijakan payout (default ambang benefit 85%, multiplier maks. 120%, nilai poin > target 50%, cap gate wajib 50%).
+- Indikator default (nama | satuan | tipe | gate | bobot | target):
+  1. Revenue / Omzet Penjualan | Rp Juta | nominal | kritis ≥70% | 40 | 500
+  2. Gross Profit Margin (GPM) | % | persen | wajib ≥80% | 15 | 20
+  3. Akuisisi Klien Baru (PO Baru) | Klien | jumlah | wajib ≥50% | 15 | 4
+  4. Collection Rate (Piutang Lancar) | % | persen | kritis ≥80% | 15 | 90
+  5. Conversion Rate (Quotation ke PO) | % | persen | wajib ≥50% | 10 | 25
+  6. Kepatuhan CRM & Laporan | Minggu | jumlah | tanpa gate | 5 | 4
+- Sales contoh: **Andi Pratama** (`SLS-001`, faktor 1) dan **Sari Dewi** (`SLS-002`, faktor 1).
+- Target efektif per sales = target master × faktor target sales. Capaian mentah terarah: higher-better `realisasi/targetEfektif×100`; lower-better `targetEfektif/realisasi×100` (realisasi 0 → cap).
+- `capaianTerbatas = min(capaianMentah, batasMaks)`; `capaianEfektif = capaianTerbatas ≤100 ? capaianTerbatas : 100 + (capaianTerbatas−100)×faktorLebihTarget/100` (diminishing return).
+- `skorBaris = (capaianEfektif/100) × bobot`; `skorAkhir = Σ skorBaris`; `skorLinear` lama tetap tersedia untuk audit.
+- Total bobot valid bila tepat 100%; minimal 3 indikator; bobot per KPI ≤60%.
+- Benefit: bila skor ≥ ambang benefit, multiplier awal = min(skor/100, multiplier maks.).
+- Punishment: gate wajib gagal membatasi multiplier ke cap gate wajib dan mencegah Optimal; gate kritis gagal menahan insentif penuh (status Dibatasi Gate). Di bawah ambang benefit insentif Rp 0.
+- `insentifFinal = round(targetBonus × multiplierFinal)`; bagian yang ditahan cap/gate dilaporkan (`withheldAmount`), beserta alasan benefit/punishment yang dapat diaudit.
+- Data default v3 menghasilkan Andi 93,29% / Rp 4.664.583 (Memenuhi Sebagian), Sari 103,82% / Rp 5.190.833 (Optimal), rata-rata final 98,55%, total insentif final Rp 9.855.416.
 - Aksi: tambah/hapus indikator master (hapus ikut memangkas realisasi sales), tambah/hapus sales, undo dalam 7 detik, reset ke template standar dengan konfirmasi, salin ringkasan, salin tautan, cetak/simpan PDF.
-- **Aturan validasi & finalisasi (lapisan gerbang, rumus inti tetap identik):**
-  - Master: periode tidak kosong; `baseBonus` numerik > 0; minimal 1 indikator; `name` dan `unit` tiap indikator terisi; `name` unik setelah trim/lowercase/spasi dinormalkan; `weight` numerik > 0 dan total tepat 100% (toleransi floating-point); `target` numerik > 0. Field yang melanggar ditandai `aria-invalid` + pesan inline; banner merangkum isu; tombol "Lanjut isi sales" nonaktif selama master belum valid.
-  - Sales: minimal 1 sales; `name` terisi dan unik setelah normalisasi yang sama; seluruh realisasi untuk setiap `kpiId` di master wajib terisi angka ≥ 0. String kosong = belum diisi (bukan 0), angka `0` eksplisit = terisi sah. Input realisasi kosong ditandai "Belum diisi" dan skor baris "—"; nama default sales/indikator baru dibuat unik otomatis. Tombol "Lihat KPI & insentif" (atas bawah) nonaktif sampai master valid dan seluruh sales valid; stepper tetap bisa membuka langkah 3 untuk melihat draft.
-  - Finalisasi: status final per sales = master valid dan aturan sales orang tersebut valid. Jika belum final: `ResultPanel` menampilkan "Skor sementara (draft)", status "Belum final", estimasi insentif "—", peringatan alasan, tombol salin nonaktif; `KpiStep` menampilkan total tim "Belum final" dan banner isu; tombol Ringkasan & Cetak/PDF header nonaktif; `PrintSheet` (termasuk Ctrl+P) mencetak "DRAFT — BELUM FINAL" + daftar isu; narasi ringkasan diawali "DRAFT:"; `SummaryDialog` menonaktifkan salin/cetak. Tautan `?s=` tetap boleh disalin untuk kolaborasi draft.
-  - Komputasi pratinjau tetap memakai rumus acuan (realisasi kosong/tidak valid dihitung 0 hanya untuk pratinjau), dengan field tambahan `actualMissing`, `actualInvalid`, `missingKpiIds`, `invalidKpiIds`, `dataComplete`; validator murni tersedia di `validateMaster`, `validateSales`, `validateWorkspace`.
+- **Aturan validasi, benefit & punishment v3:**
+  - Master: periode terisi; `baseBonus` > 0; kebijakan payout dalam rentang (ambang 50–99%, multiplier maks. 100–200%, faktor lebih target & cap gate wajib 0–100%); minimal 3 indikator; nama/satuan terisi; nama unik ternormalisasi; tipe/arah/gate valid; batas gate 1–100% bila aktif; bobot > 0 dan ≤60% dengan total tepat 100%; target sah menurut tipe (persen ≤100%, jumlah bulat). Field yang melanggar ditandai `aria-invalid` + pesan inline; tombol "Lanjut isi sales" nonaktif selama master belum valid.
+  - Sales: minimal 1 sales; nama dan kode terisi & unik; faktor target 0,01–2; seluruh realisasi terisi dan sah menurut tipe (persen 0–100%, jumlah bulat). Kosong ≠ nol; `0` eksplisit sah. Input memakai sanitizer per tipe. Tombol "Lihat KPI & insentif" nonaktif sampai master dan seluruh sales valid secara data; stepper tetap bisa membuka langkah 3 untuk melihat draft/punishment.
+  - Gate adalah outcome punishment, bukan draft: data yang valid tetapi gate kritis gagal tetap final dengan insentif Rp 0 berstatus Dibatasi Gate; gate wajib gagal tetap final dibatasi cap. Panel, ringkasan, dan cetak menampilkan alasan serta bagian yang ditahan.
+  - Finalisasi data: `ResultPanel` menampilkan skor sementara dan insentif “—” bila data belum valid; agregat tim utama hanya menghitung sales final; `PrintSheet` (termasuk Ctrl+P) mencetak DRAFT + isu; narasi diawali “DRAFT:”. Validator murni: `validateMaster`, `validateSales`, `validateWorkspace`; API menghitung ringkasan validasi yang sama server-side.
 
 ## Scope and non-goals
 
@@ -81,7 +92,7 @@ Data v1 lama (`takar.sheet.v1` di browser atau `sheet` di API) dimigrasikan otom
 
 ## Evidence and constraints
 
-- Sumber kebenaran fungsi: file template HTML yang dilampirkan pengguna ("Kalkulator & Pembuat KPI Sales"); rumus KPI/insentif dipertahankan identik.
+- Sumber kebenaran fungsi awal: template HTML pengguna ("Kalkulator & Pembuat KPI Sales"); atas persetujuan pengguna, rumus inti kini didesain ulang menjadi v3 (diminishing return, cap payout, gate benefit/punishment, tipe/arah KPI, prorata faktor target) dengan `linearScore` lama tetap tertelusur untuk audit.
 - Bahasa antarmuka: Indonesia; format Rupiah `id-ID`.
 - Tidak ada merek, logo, atau aset perusahaan yang diberikan; wordmark "KPI Sales Calculator" dan tally mark sederhana dibuat untuk aplikasi ini.
 - Aksesibilitas: target WCAG AA, fokus keyboard terlihat, kontrol berlabel, kontras teks ≥4.5:1 untuk teks normal.

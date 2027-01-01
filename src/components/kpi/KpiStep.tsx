@@ -15,6 +15,7 @@ import {
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  normalizePayoutPolicy,
   type SalesPerson,
   type SheetComputation,
   type WorkspaceComputation,
@@ -54,6 +55,7 @@ export function KpiStep({
   const weight = validation.master.weight
   const masterValid = validation.master.valid
   const teamFinal = validation.valid
+  const payout = normalizePayoutPolicy(master.payout)
   const selectedRules = selected ? validation.sales.persons[selected.id] ?? null : null
   const selectedFinal = Boolean(selected && activeComputed && masterValid && selectedRules?.valid)
   const selectedName = selected?.name.trim() || 'Sales tanpa nama'
@@ -78,10 +80,20 @@ export function KpiStep({
         : `Master belum valid (${validation.master.issues.length} aturan perlu diperbaiki).`,
     )
   }
+  if (activeComputed && activeComputed.dataComplete && masterValid) {
+    selectedReasons.push(...activeComputed.punishmentReasons)
+  }
   if (selectedRules) {
     if (selectedRules.nameIssue === 'missing') selectedReasons.push('Nama sales wajib diisi.')
     else if (selectedRules.nameIssue === 'duplicate') {
       selectedReasons.push('Nama sales ganda; gunakan nama unik.')
+    }
+    if (selectedRules.codeIssue === 'missing') selectedReasons.push('Kode sales wajib diisi.')
+    else if (selectedRules.codeIssue === 'duplicate') {
+      selectedReasons.push('Kode sales ganda; gunakan kode unik.')
+    }
+    if (!selectedRules.factorValid) {
+      selectedReasons.push('Faktor target sales harus 0,01–2.')
     }
     if (selectedRules.missingKpiIds.length > 0) {
       selectedReasons.push(`${selectedRules.missingKpiIds.length} realisasi belum diisi.`)
@@ -117,10 +129,12 @@ export function KpiStep({
           <strong className="team-stat__value tnum">{workspaceComputed.totalSales}</strong>
         </div>
         <div className="team-stat">
-          <span className="team-stat__label">Rata-rata skor</span>
-          {teamFinal ? (
+          <span className="team-stat__label">
+            Rata-rata final ({workspaceComputed.finalSalesCount} sales)
+          </span>
+          {workspaceComputed.finalSalesCount > 0 ? (
             <strong className="team-stat__value tnum">
-              {formatPercent(workspaceComputed.averageScore, 1)}
+              {formatPercent(workspaceComputed.finalAverageScore, 1)}
             </strong>
           ) : (
             <strong className="team-stat__value team-stat__value--small team-stat__value--pending">
@@ -129,10 +143,10 @@ export function KpiStep({
           )}
         </div>
         <div className="team-stat">
-          <span className="team-stat__label">Total estimasi insentif</span>
-          {teamFinal ? (
+          <span className="team-stat__label">Total insentif final</span>
+          {workspaceComputed.finalSalesCount > 0 ? (
             <strong className="team-stat__value tnum">
-              {formatRupiah(workspaceComputed.totalBonus)}
+              {formatRupiah(workspaceComputed.finalTotalBonus)}
             </strong>
           ) : (
             <strong className="team-stat__value team-stat__value--small team-stat__value--pending">
@@ -207,6 +221,8 @@ export function KpiStep({
             <ResultPanel
               personName={selectedName}
               period={master.period}
+              personCode={selected.code}
+              targetFactor={selected.targetFactor}
               computed={activeComputed}
               summaryText={summaryText}
               isFinal={selectedFinal}
@@ -259,7 +275,7 @@ export function KpiStep({
                       const fill =
                         row.rawPct >= 100
                           ? 'bar-fill--ok'
-                          : row.rawPct >= 85
+                          : row.rawPct >= payout.bonusThresholdPct
                             ? 'bar-fill--warn'
                             : 'bar-fill--low'
                       const barWidth = Math.min(Math.max(row.rawPct, 0), 100)
@@ -270,6 +286,17 @@ export function KpiStep({
                             <span className="cell-static cell-static--name">
                               {kpi.name.trim() || '—'}
                             </span>
+                            {kpi.gate !== 'none' ? (
+                              <span
+                                className={cn(
+                                  'gate-chip',
+                                  kpi.gate === 'critical' && 'gate-chip--critical',
+                                )}
+                              >
+                                Gate {kpi.gate === 'critical' ? 'kritis' : 'wajib'} ≥{' '}
+                                {formatNumberId(row.gateMinPct ?? 0)}%
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="cell-unit" data-label="Satuan">
                             <span className="cell-static">{kpi.unit.trim() || '—'}</span>
@@ -277,8 +304,22 @@ export function KpiStep({
                           <TableCell className="cell-bobot" data-label="Bobot">
                             <span className="cell-static tnum">{formatNumberId(row.weight)}%</span>
                           </TableCell>
-                          <TableCell className="cell-target" data-label="Target">
-                            <span className="cell-static tnum">{formatNumberId(row.target)}</span>
+                          <TableCell className="cell-target" data-label="Target efektif">
+                            <span
+                              className="cell-static tnum"
+                              title={
+                                row.masterTarget !== row.target
+                                  ? `Target master ${formatNumberId(row.masterTarget)}`
+                                  : undefined
+                              }
+                            >
+                              {formatNumberId(row.target)}
+                            </span>
+                            {row.masterTarget !== row.target ? (
+                              <span className="ach-cap-note">
+                                master {formatNumberId(row.masterTarget)}
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="cell-actual" data-label="Realisasi">
                             {row.actualMissing ? (
@@ -298,9 +339,13 @@ export function KpiStep({
                                   <span className="ach-pct tnum">
                                     {formatPercent(row.rawPct, 1)}
                                   </span>
-                                  {row.isCapped ? (
+                                  {row.gateStatus === 'fail-critical' ? (
+                                    <span className="ach-missing">gate kritis gagal</span>
+                                  ) : row.gateStatus === 'fail-required' ? (
+                                    <span className="ach-missing">gate wajib gagal</span>
+                                  ) : row.isCapped ? (
                                     <span className="ach-cap-note">
-                                      batas {formatNumberId(row.cappedPct)}%
+                                      efektif {formatPercent(row.effectivePct, 1)}
                                     </span>
                                   ) : null}
                                 </div>

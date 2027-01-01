@@ -46,9 +46,11 @@ import {
   createKpiId,
   createSalesId,
   createUniqueKpiName,
+  createUniqueSalesCode,
   createUniqueSalesName,
   parseStoredWorkspace,
   validateWorkspace,
+  type PayoutPolicy,
   type SalesPerson,
   type Workspace,
 } from '@/lib/kpi'
@@ -135,11 +137,20 @@ export default function App() {
               personName: activeSales?.name ?? '',
               period: workspace.master.period,
               kpiNames,
+              personCode: activeSales?.code ?? '',
+              targetFactor: activeSales?.targetFactor ?? '1',
             },
             activeComputed,
           )
         : '',
-    [activeComputed, activeSales?.name, workspace.master.period, kpiNames],
+    [
+      activeComputed,
+      activeSales?.name,
+      activeSales?.code,
+      activeSales?.targetFactor,
+      workspace.master.period,
+      kpiNames,
+    ],
   )
   const emptyComputed = useMemo(() => computeKpis(workspace.master, []), [workspace.master])
   const shareUrl = sheetId
@@ -242,9 +253,27 @@ export default function App() {
     })
   }
 
+  const updatePayoutSetting = (field: keyof PayoutPolicy, value: string) => {
+    applyWorkspace({
+      ...workspace,
+      master: {
+        ...workspace.master,
+        payout: { ...workspace.master.payout, [field]: value },
+      },
+    })
+  }
+
   const updateMasterKpi = (
     id: string,
-    field: 'name' | 'unit' | 'weight' | 'target',
+    field:
+      | 'name'
+      | 'unit'
+      | 'kind'
+      | 'direction'
+      | 'gate'
+      | 'gateMinPct'
+      | 'weight'
+      | 'target',
     value: string,
   ) => {
     applyWorkspace({
@@ -268,7 +297,20 @@ export default function App() {
       ...workspace,
       master: {
         ...workspace.master,
-        kpis: [...workspace.master.kpis, { id, name, unit: 'Unit', weight: '0', target: '10' }],
+        kpis: [
+          ...workspace.master.kpis,
+          {
+            id,
+            name,
+            unit: 'Unit',
+            kind: 'decimal',
+            direction: 'higher',
+            gate: 'none',
+            gateMinPct: '',
+            weight: '0',
+            target: '10',
+          },
+        ],
       },
     })
   }
@@ -308,11 +350,12 @@ export default function App() {
     if (workspace.sales.length >= MAX_SALES) return
     const id = createSalesId()
     const name = createUniqueSalesName(workspace.sales)
+    const code = createUniqueSalesCode(workspace.sales)
     setLastAddedSalesId(id)
     setSelectedId(id)
     applyWorkspace({
       ...workspace,
-      sales: [...workspace.sales, { id, name, actuals: {} }],
+      sales: [...workspace.sales, { id, name, code, targetFactor: '1', actuals: {} }],
     })
   }
 
@@ -339,10 +382,16 @@ export default function App() {
     }, UNDO_TIMEOUT_MS)
   }
 
-  const handleRenameSales = (id: string, name: string) => {
+  const handleUpdateSalesProfile = (
+    id: string,
+    field: 'name' | 'code' | 'targetFactor',
+    value: string,
+  ) => {
     applyWorkspace({
       ...workspace,
-      sales: workspace.sales.map((person) => (person.id === id ? { ...person, name } : person)),
+      sales: workspace.sales.map((person) =>
+        person.id === id ? { ...person, [field]: value } : person,
+      ),
     })
   }
 
@@ -534,6 +583,7 @@ export default function App() {
                 lastAddedKpiId={lastAddedKpiId}
                 onFocusHandled={clearLastAddedKpiId}
                 onChangeSetting={updateMasterSetting}
+                onChangePayout={updatePayoutSetting}
                 onUpdateKpi={updateMasterKpi}
                 onAddKpi={handleAddKpi}
                 onDeleteKpi={handleDeleteKpi}
@@ -554,7 +604,7 @@ export default function App() {
                 onSelect={setSelectedId}
                 onAddSales={handleAddSales}
                 onDeleteSales={handleDeleteSales}
-                onRenameSales={handleRenameSales}
+                onUpdateSalesProfile={handleUpdateSalesProfile}
                 onUpdateActual={handleUpdateActual}
                 onGoMaster={() => goToStep('master')}
                 onNext={() => goToStep('hasil')}
@@ -637,6 +687,8 @@ export default function App() {
           onOpenChange={setSummaryOpen}
           personName={activeSales?.name ?? ''}
           period={workspace.master.period}
+          personCode={activeSales?.code ?? ''}
+          targetFactor={activeSales?.targetFactor ?? '1'}
           kpiNames={kpiNames}
           computed={activeComputed ?? emptyComputed}
           isFinal={activeFinal}

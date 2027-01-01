@@ -19,18 +19,19 @@ Aplikasi ini adalah pengembangan dari template HTML "Kalkulator & Pembuat KPI Sa
 ## Fitur
 
 - **Stepper tiga langkah di header:** Master Data → Isi Sales → KPI & Insentif, dengan jumlah indikator/sales di tiap tab; langkah bisa diklik langsung.
-- **Master Data (langkah 1):** periode, batas maksimum skor 100-200% (default 120%, kosong/0 kembali ke 120%), target bonus penuh (default Rp 5.000.000, format Rupiah otomatis), dan tabel indikator editable (nama, satuan, bobot, target). Total bobot divalidasi tepat 100% dengan peringatan selisih. Skema insentif tiga tier dan daftar aturan penilaian selalu terlihat di samping; field yang melanggar aturan ditandai langsung dan tombol "Lanjut isi sales" terkunci sampai master valid.
-- **Isi Sales per orang (langkah 2):** daftar sales di panel kiri (skor & estimasi insentif ringkas + titik status), detail sales terpilih di kanan - nama editable, skor & estimasi live, tabel realisasi per indikator dengan capaian, progress bar, dan skor tertimbang. Bobot, target, dan satuan dikunci dari master. Nama sales wajib & unik; realisasi kosong ditandai "Belum diisi" dan tidak dianggap nol (angka `0` eksplisit tetap valid). Hasil berstatus draft sampai nama dan seluruh realisasi lengkap; tombol "Lihat KPI & insentif" terkunci sampai master dan seluruh sales valid. Tambah, hapus, dan urungkan sales; nama default sales/indikator baru dijamin unik.
-- **KPI & Insentif per orang (langkah 3):** strip ringkasan tim (total sales, rata-rata skor, total estimasi insentif, status bobot master), daftar sales, panel hasil gelap horizontal per sales (skor akhir, status tier, estimasi insentif, status validitas bobot, tombol **Salin ringkasan**), dan tabel rincian KPI read-only. Jika aturan master atau data sales belum lengkap, hasil berstatus **Draft — belum final**: skor ditandai sementara, estimasi insentif ditampilkan "—", tombol salin/ringkasan/cetak dinonaktifkan, dan total tim ditandai "Belum final".
-- **Dialog ringkasan evaluasi:** narasi siap-bagikan untuk sales terpilih (skor, status, bonus, validitas bobot), fakta kontribusi skor terbesar & capaian terendah, salin ringkasan, **salin tautan lembar cloud** (`?s=<id>`), dan cetak/PDF.
+- **Master Data (langkah 1) — mesin v3:** periode, batas maksimum capaian 100–200% (default 120%), target bonus penuh (default Rp 5.000.000), dan **kebijakan benefit & punishment** (ambang benefit 85%, multiplier maks. 120%, poin di atas target bernilai 50%, cap gate wajib 50% — semua dapat diubah). Indikator diedit sebagai kartu per KPI: nama, satuan, **tipe** (persen/jumlah/nominal/desimal), **arah** (lebih besar/kecil lebih baik), bobot, target, **gate** (tanpa/wajib/kritis), dan batas gate. Minimal 3 indikator, bobot per KPI maksimal 60%, total tepat 100%.
+- **Isi Sales per orang (langkah 2):** daftar sales di panel kiri (skor & insentif final + titik status, termasuk status gate), detail sales terpilih di kanan — nama, **kode sales unik**, **faktor target prorata** (1 = penuh), skor & estimasi live, dan tabel realisasi. Target yang dipakai adalah target efektif master × faktor sales. Nama/kode wajib & unik; realisasi kosong ditandai “Belum diisi” dan tidak dianggap nol; persen > 100% dan hitungan desimal ditolak menurut tipe KPI. Chip gate tampil pada tiap indikator; hasil berstatus draft sampai seluruh data valid.
+- **KPI & Insentif per orang (langkah 3):** strip tim memakai **agregat valid-only** (rata-rata dan total insentif dari sales final saja, dengan jumlah sales final), panel hasil gelap menampilkan skor final, multiplier final sesudah cap/gate, daftar alasan benefit & punishment, kekurangan poin menuju ambang/optimal, serta tombol **Salin ringkasan**. Status meliputi Optimal, Memenuhi Sebagian, Di Bawah Target, dan **Dibatasi Gate** (gate kritis gagal → insentif Rp 0; gate wajib gagal → multiplier dibatasi).
+- **Dialog ringkasan evaluasi:** narasi siap-bagikan untuk sales terpilih (skor, status, insentif, validitas bobot, kode/faktor target, punishment gate, kekurangan poin), fakta kontribusi skor terbesar, capaian terendah, gate gagal, dan bagian yang ditahan; salin ringkasan, **salin tautan lembar cloud** (`?s=<id>`), dan cetak/PDF.
 - **Tambah, hapus, urungkan, reset:** indikator/sales baru langsung fokus; hapus indikator ikut memangkas realisasi semua sales; hapus memunculkan toast "Urungkan" selama 7 detik yang memulihkan seluruh workspace; reset ke template standar (master + 2 sales contoh) selalu lewat dialog konfirmasi dan kembali ke langkah Master Data.
-- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`kpi-sales-calculator.workspace.v2`; data lama `takar.workspace.v2` dan `takar.sheet.v1` dibaca otomatis dan dimigrasikan menjadi workspace v2) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. Lembar mendapat ID acak di URL (`?s=…`) pada perubahan pertama sehingga tautan bisa dibagikan/dibuka di perangkat lain. Bila cloud tidak tersedia, aplikasi tetap jalan lokal dan indikator header menampilkan "Tersimpan di perangkat".
+- **Persistensi lokal + cloud Neon:** setiap perubahan langsung tersimpan di `localStorage` (`kpi-sales-calculator.workspace.v3`; data lama `kpi-sales-calculator.workspace.v2`, `takar.workspace.v2`, dan `takar.sheet.v1` dibaca otomatis dan dimigrasikan menjadi workspace v3 dengan tipe/arah/gate terinferensi, kode sales unik, faktor 1, dan kebijakan payout default) lalu disinkronkan (debounce 700 ms) ke Neon Postgres project `takar` region Singapura (`aws-ap-southeast-1`) lewat Vercel Function `/api/sheet`. API juga memigrasikan payload v1/v2 lama server-side dan mengembalikan ringkasan validasi bisnis (`validation`) tanpa mengubah skema tabel.
 - **Indikator status sinkron:** "Tersimpan di cloud" (Neon), "Menyinkronkan…", "Memuat dari cloud…", atau "Tersimpan di perangkat" saat offline/fallback.
-- **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop KPI Sales Calculator + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, batas maks), tabel KPI, skema tier tiga kolom, dan catatan. Tanpa sales, lembar mencetak ringkasan master + daftar indikator.
-- **Aturan validasi & finalisasi (aturan sales):**
-  - **Master:** periode evaluasi wajib diisi; target bonus penuh harus > Rp 0; minimal 1 indikator; nama dan satuan indikator wajib diisi; nama indikator unik (tanpa beda kapital/spasi); bobot tiap indikator > 0 dengan total tepat 100%; target tiap indikator > 0.
-  - **Sales:** minimal 1 sales; nama sales wajib diisi dan unik (tanpa beda kapital/spasi); setiap indikator wajib punya realisasi berupa angka ≥ 0; kosong bukan nol, sedangkan `0` eksplisit sah dan dihitung terisi.
-  - **Finalisasi:** hasil KPI, insentif, total tim, salin ringkasan, dan cetak/PDF hanya berstatus final jika seluruh aturan master dan sales terpenuhi. Selain itu berstatus draft: `PrintSheet` mencetak label "DRAFT — BELUM FINAL" beserta daftar aturan yang belum terpenuhi (termasuk saat Ctrl+P), narasi ringkasan diawali "DRAFT:", dan aksi final dinonaktifkan. Rumus KPI/insentif inti tidak berubah; validasi hanya menjadi lapisan gerbang dan penanda draft.
+- **Cetak / PDF A4 satu halaman:** komponen `PrintSheet` khusus (disembunyikan di layar, hanya tampil saat `@media print`): kop KPI Sales Calculator + periode + nama sales, empat kartu ringkasan (skor, insentif, bobot, multiplier final), tabel KPI dengan gate, target efektif, capaian mentah → efektif, bagian **Benefit & punishment terverifikasi**, dan skema benefit/punishment. Tanpa sales, lembar mencetak ringkasan master + daftar indikator beserta tipe/arah/gate.
+- **Aturan validasi & finalisasi (aturan sales v3):**
+  - **Master:** periode terisi; bonus > Rp 0; kebijakan payout dalam rentang sah; minimal 3 indikator; nama/satuan terisi; nama unik; tipe/arah/gate dipilih; batas gate 1–100% bila gate aktif; bobot > 0 dan ≤ 60% dengan total tepat 100%; target sah menurut tipe (persen 1–100%, jumlah bulat > 0).
+  - **Sales:** minimal 1 sales; nama dan kode wajib & unik; faktor target 0,01–2; seluruh realisasi terisi dan sah menurut tipe (persen 0–100%, jumlah bulat ≥ 0). Kosong bukan nol; `0` eksplisit sah.
+  - **Benefit & punishment:** skor final memakai diminishing return di atas target. Gate wajib gagal membatasi multiplier ke cap gate wajib; gate kritis gagal menahan insentif penuh dan berstatus **Dibatasi Gate**. Multiplier dibatasi cap payout. Seluruh alasan diteruskan ke panel hasil, narasi, dan cetak.
+  - **Finalisasi:** data final bila seluruh aturan master dan sales orang tersebut valid (gate gagal adalah outcome punishment yang tetap final, bukan draft). Bila data belum valid: skor sementara, insentif “—”, salin/ringkasan/cetak final dinonaktifkan, `PrintSheet` mencetak “DRAFT — BELUM FINAL”, dan narasi diawali “DRAFT:”. Agregat tim utama hanya menghitung sales final.
 - **Responsif & aksesibel:** layout kompak — dua kolom (master + panel samping) di ≥1024 px, daftar sales menjadi strip horizontal di <1024 px, tabel berubah menjadi kartu berlabel di <720 px. Target WCAG 2.2 AA (axe-core 0 pelanggaran), focus ring terlihat, skip link, heading `h1` → `h2`, dan dukungan `prefers-reduced-motion`.
 
 ## Tiket cepat
@@ -40,7 +41,7 @@ npm install
 npm run dev        # server pengembangan Vite (UI saja; API /api butuh vercel dev)
 npm run build      # typecheck (tsc -b) + build produksi ke dist/
 npm run preview    # sajikan hasil build
-npm test           # 33 unit test logika KPI v2, aturan validasi, migrasi, cloud helper, ringkasan (node --test)
+npm test           # 40 unit test logika KPI v3, benefit/punishment, migrasi, cloud helper, ringkasan (node --test)
 npm run lint       # oxlint src
 npm run typecheck  # tsc -b (termasuk API)
 npm run db:init    # buat tabel takar_sheets di Neon (butuh DATABASE_URL)
@@ -53,56 +54,78 @@ Butuh Node.js 22+ (dites dengan Node 24) dan npm. Untuk pengembangan penuh (UI +
 
 ```ts
 type Workspace = {
-  version: 2
+  version: 3
   master: {
     period: string
-    capMax: string
+    capMax: string // batas capaian per indikator, efektif dijepit 100–200%
     baseBonus: string
-    kpis: Array<{ id: string; name: string; unit: string; weight: string; target: string }>
+    payout: {
+      bonusThresholdPct: string // default 85
+      maxMultiplierPct: string // default 120
+      overTargetFactorPct: string // default 50 (diminishing return)
+      requiredGateCapPct: string // default 50
+    }
+    kpis: Array<{
+      id: string; name: string; unit: string
+      kind: 'percent' | 'count' | 'money' | 'decimal'
+      direction: 'higher' | 'lower'
+      gate: 'none' | 'required' | 'critical'
+      gateMinPct: string; weight: string; target: string
+    }>
   }
-  sales: Array<{ id: string; name: string; actuals: Record<string, string> }>
+  sales: Array<{
+    id: string; name: string; code: string; targetFactor: string
+    actuals: Record<string, string>
+  }>
 }
 ```
 
-- Bobot, target, dan satuan hanya ada di `master.kpis`; realisasi (`actuals`) disimpan per sales dengan kunci `kpiId`.
-- Komputasi: `computeKpis(master, items)` menghitung baris + skor akhir (menandai `actualMissing`/`actualInvalid`, `missingKpiIds`, `invalidKpiIds`, `dataComplete`); `computePerson(master, sales)` dan `computeWorkspace(workspace)` menghasilkan hasil per sales, total sales, rata-rata skor, dan total estimasi insentif; `masterWeightValid(kpis)` memvalidasi total bobot.
-- Aturan: `validateMaster(master)`, `validateSales(master, sales)`, dan `validateWorkspace(workspace)` mengembalikan status valid, daftar isu per aturan, dan status draft/final per sales; `parseNumericField` membedakan kosong/tidak valid/negatif dari nol; `createUniqueSalesName`/`createUniqueKpiName` membuat nama default yang tidak bentrok.
-- Migrasi: payload v1 (`takar.sheet.v1` atau field `sheet` dari API lama) diubah menjadi workspace v2 dengan satu sales bernama `meta.salesName` dan realisasi dari tiap baris KPI. Data localStorage lama `takar.workspace.v2` juga dibaca sebagai fallback.
-- Batas: maksimum 100 indikator (master) dan 50 sales per workspace.
+- Bobot, target, tipe, arah, dan gate hanya ada di `master.kpis`; realisasi (`actuals`) disimpan per sales dengan kunci `kpiId`. Target efektif per sales = target master × `targetFactor` sales.
+- Komputasi: `computeKpis(master, items)` menghitung capaian terarah, capaian terbatas, capaian efektif sesudah diminishing return, skor tertimbang, status gate, multiplier sesudah ambang/cap payout/cap gate, `benefitReasons`, `punishmentReasons`, serta kekurangan poin. `computePerson` dan `computeWorkspace` menghasilkan hasil per sales; agregat utama hanya dari sales final (`validSalesCount`/`averageScore`/`totalBonus`), sedangkan nilai provisional tetap tersedia terpisah.
+- Aturan: `validateMaster`, `validateSales`, `validateWorkspace` mengembalikan isu per field/orang; `parseNumericField` membedakan kosong/tidak valid/negatif dari nol dan menerima pemisah ribuan; `createUniqueSalesName`/`createUniqueSalesCode`/`createUniqueKpiName` membuat identitas default yang tidak bentrok.
+- Migrasi: payload v2 dan v1 dimigrasikan ke v3 (tipe/gate terinferensi dari nama, satuan, dan id KPI bawaan; kode sales dibuat unik; faktor 1; kebijakan payout default). Batas struktur: maksimum 100 indikator dan 50 sales; aturan final menuntut minimal 3 indikator dan bobot per KPI ≤ 60%.
 
 ## Database Neon (Singapura) & API
 
 - **Project Neon:** `takar` · region `aws-ap-southeast-1` (Singapura) · Postgres 18 · database `neondb`.
-- **Skema** (`db/schema.sql`): tabel `takar_sheets (id text primary key, payload jsonb not null, created_at timestamptz default now(), updated_at timestamptz default now())` + indeks `updated_at`. Kolom `payload` menyimpan workspace v2 (tanpa perubahan skema).
+- **Skema** (`db/schema.sql`): tabel `takar_sheets (id text primary key, payload jsonb not null, created_at timestamptz default now(), updated_at timestamptz default now())` + indeks `updated_at`. Kolom `payload` menyimpan workspace v3 (tanpa perubahan skema).
 - **API Vercel Functions:**
-  - `GET /api/sheet?id=<id>` → `200 { id, workspace, updatedAt }` · `404 not_found` · `400 invalid_id` · `503 database_not_configured`. Payload v1 lama yang masih tersimpan di database dimigrasikan otomatis ke workspace v2 saat dibaca.
-  - `PUT /api/sheet` body `{ id, workspace }` (juga menerima field `sheet` lama) → validasi ketat (`isValidWorkspace` / migrasi v1, maks 100 KPI, 50 sales, payload ≤128 KB), upsert, `200 { id, updatedAt }`.
+  - `GET /api/sheet?id=<id>` → `200 { id, workspace, updatedAt, validation }` · `404 not_found` · `400 invalid_id` · `503 database_not_configured`. Payload v1/v2 lama yang masih tersimpan dimigrasikan otomatis ke workspace v3 saat dibaca; `validation` adalah ringkasan validasi bisnis server-side.
+  - `PUT /api/sheet` body `{ id, workspace }` (juga menerima field `sheet` lama) → validasi struktural ketat v3 atau migrasi v2/v1, maks. 100 KPI, 50 sales, payload ≤128 KB; respons memuat ringkasan `validation` server-side. Draft yang belum valid secara bisnis tetap dapat disimpan.
   - `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`.
 - Driver: `@neondatabase/serverless` (HTTP, cocok untuk Vercel Functions). ID lembar: `^[a-z0-9]{8,32}$` (dibuat acak 13 karakter `s` + 12 base36). Tidak ada autentikasi: siapa pun yang memegang tautan `?s=<id>` dapat melihat/mengubah lembar tersebut.
 - Variabel lingkungan: `DATABASE_URL` (wajib di Vercel Production/Preview; lihat `.env.example`).
 
 ## Rumus & skema
 
-Untuk setiap indikator (bobot/target dari master, realisasi dari sales):
+Untuk setiap indikator (target efektif = target master × faktor target sales):
 
-- `capaianMentah = target > 0 ? (realisasi / target) × 100 : 0`
-- `capaianTerbatas = min(capaianMentah, batasMaks)` (batas maks efektif 100–200%)
-- `skorBaris = (capaianTerbatas / 100) × bobot`
-- `skorAkhirKPI = Σ skorBaris`
+- **Lebih besar lebih baik:** `capaianMentah = (realisasi / targetEfektif) × 100`.
+- **Lebih kecil lebih baik:** `capaianMentah = realisasi > 0 ? (targetEfektif / realisasi) × 100 : batasMaks` (realisasi 0 pada target > 0 dianggap melampaui cap).
+- `capaianTerbatas = min(capaianMentah, batasMaks)` (batas maks efektif 100–200%, default 120%).
+- **Diminishing return:** `capaianEfektif = capaianTerbatas ≤ 100 ? capaianTerbatas : 100 + (capaianTerbatas − 100) × faktorLebihTarget / 100` (default faktor 50%).
+- `skorBaris = (capaianEfektif / 100) × bobot`; `skorAkhir = Σ skorBaris`. Skor linear mentah (tanpa diminishing) tetap tersedia sebagai `linearScore` untuk audit.
 
-Total bobot valid bila tepat 100% (toleransi floating-point kecil). Status dan estimasi insentif:
+Benefit & punishment:
 
-| Tier | Rentang skor | Perilaku insentif |
+- `multiplierSkor = skorAkhir ≥ ambangBenefit ? skorAkhir / 100 : 0` (default ambang 85%).
+- `multiplierAwal = min(multiplierSkor, multiplierMaks)` (default maks 120%).
+- **Punishment gate kritis gagal** → multiplier final 0, status **Dibatasi Gate**.
+- **Punishment gate wajib gagal** → multiplier final dibatasi cap gate wajib (default 50%) dan status tidak bisa Optimal.
+- `insentifFinal = round(bonusDasar × multiplierFinal)`; bagian yang ditahan cap/gate dilaporkan sebagai `withheldAmount`.
+
+| Status | Kondisi | Perilaku insentif |
 | --- | --- | --- |
-| Optimal | ≥ 100% | `targetBonus × skor / 100` |
-| Memenuhi Sebagian | 85% – <100% | `targetBonus × skor / 100` |
-| Di Bawah Target | < 85% | Rp 0 |
+| Optimal | skor ≥ 100%, tanpa gate wajib/kritis gagal | proporsional dibatasi multiplier maks. |
+| Memenuhi Sebagian | skor ≥ ambang benefit, atau gate wajib gagal | proporsional; dibatasi cap gate wajib bila gagal |
+| Di Bawah Target | skor < ambang benefit | Rp 0 |
+| Dibatasi Gate | gate kritis gagal | Rp 0 ditahan penuh |
 
-Data contoh default (Q1 2027, batas 120%, bonus Rp 5.000.000, 6 indikator):
+Data contoh default v3 (Q1 2027, batas 120%, bonus Rp 5.000.000, 6 indikator; semua gate contoh lulus):
 
-- **Andi Pratama** — skor **93,9%** (93,87), Memenuhi Sebagian, estimasi **Rp 4.693.333**.
-- **Sari Dewi** — skor **107,6%** (107,63), Optimal, estimasi **Rp 5.381.667**.
-- Ringkasan tim — rata-rata **100,8%**, total estimasi **Rp 10.075.000**.
+- **Andi Pratama** — skor final **93,3%** (93,29; linear 93,87), Memenuhi Sebagian, insentif **Rp 4.664.583**.
+- **Sari Dewi** — skor final **103,8%** (103,82; linear 107,63), Optimal, insentif **Rp 5.190.833**.
+- Ringkasan tim final — rata-rata **98,6%**, total insentif final **Rp 9.855.416**.
 
 Detail lengkap ada di [PRODUCT.md](PRODUCT.md).
 
@@ -110,24 +133,24 @@ Detail lengkap ada di [PRODUCT.md](PRODUCT.md).
 
 ```text
 src/
-  App.tsx                     Orkestrasi workspace v2, langkah, sinkronisasi cloud, undo/reset, dialog, print
+  App.tsx                     Orkestrasi workspace v3, langkah, sinkronisasi cloud, undo/reset, dialog, print
   index.css                   Token palet sage, layout kompak, stepper, tabel/kartu responsif, lembar cetak A4
   main.tsx                    Entry React
   components/
     kpi/
       BrandMark.tsx           Tally mark SVG
-      MasterStep.tsx          Langkah 1: pengaturan evaluasi + tabel KPI master
-      SalesStep.tsx           Langkah 2: panel daftar sales + detail realisasi sales terpilih
-      KpiStep.tsx             Langkah 3: strip ringkasan tim + panel hasil + rincian per sales
-      PeopleList.tsx          Panel daftar sales (skor, insentif, status) + tombol tambah
-      SchemeNote.tsx          Kartu skema insentif tiga tier (dipakai di langkah 1)
+      MasterStep.tsx          Langkah 1: pengaturan + kebijakan payout + kartu editor KPI (tipe/arah/gate)
+      SalesStep.tsx           Langkah 2: panel daftar sales + profil (nama/kode/faktor) + realisasi
+      KpiStep.tsx             Langkah 3: strip tim valid-only + panel benefit/punishment + rincian
+      PeopleList.tsx          Panel daftar sales (skor, insentif, status gate) + tombol tambah
+      SchemeNote.tsx          Kartu skema benefit & punishment (dipakai di langkah 1)
       ResultPanel.tsx         Panel hasil gelap per sales + salin ringkasan
       SummaryDialog.tsx       Dialog ringkasan evaluasi (Radix Dialog) + salin tautan
       PrintSheet.tsx          Lembar cetak A4 khusus (hasil sales atau master)
     ui/                       Komponen shadcn/ui (button, input, table, dialog, alert-dialog, tooltip, ...)
   lib/
-    kpi.ts                    Model v2, default, migrasi v1→v2, komputasi, validasi, formatter, parse localStorage
-    kpi.test.ts               21 unit test (node:test) termasuk aturan validasi master/sales
+    kpi.ts                    Model v3, default, migrasi v1/v2→v3, komputasi benefit/punishment, validasi, formatter
+    kpi.test.ts               28 unit test (node:test) termasuk gate, prorata, tipe/arah, agregat valid-only
     cloud.ts                  Helper sinkronisasi cloud: ID, fetch/save /api/sheet, validasi
     cloud.test.ts             6 unit test helper cloud (node:test)
     summary.ts                Pembentuk narasi & fakta ringkasan + util salin papan klip
@@ -143,25 +166,26 @@ scripts/
 
 ## Cetak / PDF
 
-Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`. Saat `@media print`, `.app-shell` disembunyikan dan `PrintSheet` ditampilkan; `@page size: A4 portrait` dengan margin 12–13 mm. Lembar memuat kop KPI Sales Calculator (periode + nama sales), empat kartu ringkasan, tabel indikator dengan capaian & skor, total, skema insentif tiga kolom, dan catatan pembulatan. Verifikasi terakhir: 1 halaman untuk lembar sales terpilih maupun lembar master tanpa sales.
+Tombol **Cetak / PDF** (header atau dialog ringkasan) memanggil `window.print()`. Saat `@media print`, `.app-shell` disembunyikan dan `PrintSheet` ditampilkan; `@page size: A4 portrait` dengan margin 12–13 mm. Lembar memuat kop KPI Sales Calculator (periode + nama sales), empat kartu ringkasan, tabel indikator dengan gate, target efektif, capaian mentah → efektif & skor, bagian benefit & punishment terverifikasi, skema benefit/punishment, dan catatan pembulatan. Verifikasi v3: 1 halaman untuk lembar sales valid, lembar master, dan lembar draft.
 
 ## Aksesibilitas & verifikasi
 
-- **Unit test:** 33/33 lulus (`npm test`) - rumus KPI v2 & data contoh (Andi 93,87% / Rp 4.693.333, Sari 107,63% / Rp 5.381.667, rata-rata 100,75%), cap batas maks, tier & pembulatan, bobot tidak valid, target 0/negatif, parse angka desimal koma, aturan master/sales (field wajib, nama unik, bobot/target > 0, realisasi kosong ≠ nol, angka tidak valid, nol eksplisit), migrasi v1→v2, validasi workspace (batas 101 KPI / 51 sales, id ganda, realisasi yatim), helper cloud (fetch workspace v2, migrasi payload v1 API, tolak payload invalid tanpa jaringan), dan narasi/fakta ringkasan (termasuk draft).
-- **E2E browser (Puppeteer, Chrome) lokal, mock API `/api/sheet`:** 7/7 skenario lulus — default master + validasi bobot + sinkronisasi cloud PUT/URL `?s=`, tambah/hapus/urungkan indikator (realisasi sales ikut kembali), isi sales per orang (pilih, edit realisasi, tambah, rename, hapus, urungkan), KPI per orang + ringkasan + salin ringkasan/tautan, persistensi localStorage + migrasi data v1 lama, muat `?s=` dari cloud + autosave + reload, state kosong + dialog reset.
-- **E2E aturan sales (Puppeteer, mock API):** 3/3 skenario lulus - (1) master: periode kosong, nama indikator ganda, target 0, bobot 0, satuan kosong, bonus 0 memunculkan error inline + banner, mengunci tombol lanjut & cetak/ringkasan, dan `PrintSheet` menandai DRAFT; (2) sales: nama kosong/ganda ditolak, realisasi kosong `aria-invalid` + "Belum diisi", angka `0` eksplisit valid, estimasi berubah dari "Belum final" ke Rp setelah lengkap; (3) langkah KPI: hasil draft berstatus "Belum final" dengan insentif "—" dan tombol salin/ringkasan/cetak nonaktif, total tim "Belum final" sampai semua sales valid, hasil per orang final bila orang tersebut valid.
+- **Unit test:** 40/40 lulus (`npm test`) - rumus v3 & data contoh (Andi 93,29% / Rp 4.664.583, Sari 103,82% / Rp 5.190.833, rata-rata final 98,55%), diminishing return, cap payout, gate kritis menahan penuh, gate wajib membatasi 50%, KPI lower-better, prorata faktor target, tipe persen/jumlah menolak nilai mustahil, agregat valid-only, parser ribuan lokal, aturan master/sales (minimal 3 KPI, bobot ≤ 60%, kode/faktor, field wajib, nama unik, realisasi kosong ≠ nol), migrasi v1/v2→v3, validasi struktural v2/v3, helper cloud, dan narasi/fakta ringkasan (benefit, punishment, kekurangan poin, draft).
+- **E2E browser v3 (Puppeteer, Chrome) lokal, mock API `/api/sheet`:** 4/4 skenario lulus — (1) default v3: kebijakan payout, 6 kartu KPI, skor diminishing Andi/Sari, tim final valid-only, salin ringkasan, tersimpan sebagai v3 di localStorage; (2) master: bobot > 60%, target persen > 100%, batas gate > 100%, dan ambang payout 100% memunculkan error inline + banner serta mengunci lanjut/cetak, perubahan arah `lower` tersimpan; (3) sales: kode kosong/ganda dan faktor 0 ditolak, persen 101% tidak valid, input hitungan hanya digit; (4) punishment & prorata: gate kritis gagal → Dibatasi Gate Rp 0, gate wajib gagal → partial dibatasi Rp 2.500.000, faktor 0,5 dengan realisasi setengah target → Optimal Rp 5.000.000.
+- **E2E alur normal (Puppeteer, mock API):** 7/7 skenario tetap lulus pada versi aturan sebelumnya sebelum rombak v3; nilai contoh kini mengikuti hasil v3 di atas.
+- **E2E aturan sales (Puppeteer, mock API):** 3/3 skenario lulus pada versi aturan sebelumnya (master wajib, realisasi wajib, draft → final).
 - **Verifikasi live aturan sales (commit `7c1a8a3`, deploy production Ready):** `https://kpi-sales-calculator.vercel.app` dan `https://takar-mu.vercel.app` sama-sama 200 dengan bundle baru `index-D8nFX0NN.js`; `/api/health` → `{"ok":true,"db":true,"region":"aws-ap-southeast-1"}`. E2E live dengan API dimock (tanpa menulis Neon): alur normal 7/7 lulus + E2E aturan sales 3/3 lulus (master invalid terkunci + error inline, realisasi kosong ≠ nol & draft, KPI draft tanpa insentif final, tim final setelah semua valid). Domain `kpi-sales-calculator.vercel.app` ditambahkan sebagai domain proyek Vercel agar otomatis mengikuti deployment production.
-- **Deploy live Vercel + Neon:** API live `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`; `PUT /api/sheet` payload `workspace` v2 → 200; `GET /api/sheet?id=` mengembalikan workspace yang sama; `PUT` payload `sheet` v1 lama → 200 dan `GET` memigrasikannya ke workspace v2 (satu sales); workspace invalid → 400 `invalid_workspace`; id tidak ada → 404. E2E browser live: muat default langkah Master (6 indikator, "Tersimpan di perangkat"), edit periode → autosave cloud + URL `?s=` + "Tersimpan di cloud", langkah Isi Sales menampilkan Andi 93,9% / Rp 4.693.333, tambah sales + realisasi, langkah KPI menampilkan hasil sales baru, dialog ringkasan punya "Salin tautan", buka `?s=` di konteks browser baru (localStorage kosong) memuat periode + 3 sales dan mengisi `kpi-sales-calculator.workspace.v2`, edit realisasi Andi di konteks kedua (480 → skor 95,47) tersimpan cloud dan terbaca setelah reload konteks pertama.
+- **Deploy live Vercel + Neon (catatan historis v2):** API live `GET /api/health` → `{ ok: true, db: true, region: "aws-ap-southeast-1" }`; payload v2/v1 lama dimigrasikan otomatis ke v3 saat dibaca API; workspace invalid struktural → 400. Pada v3, respons API juga memuat ringkasan `validation` server-side.
 - **Verifikasi ulang setelah rename & perbaikan dialog (commit `b1565c0`, deploy production Ready):** live `<title>`, meta description, H1, dan footer berbunyi "KPI Sales Calculator" tanpa sisa "Takar" di teks terlihat; E2E live 7/7 lulus dengan API dimock (tanpa menulis ke Neon), dialog ringkasan live utuh di 1440 & 390, axe-core lokal 0 pelanggaran (9 skenario), PDF A4 1 halaman, screenshot 1440/1024/768/390 tanpa overflow halaman. Data uji Neon dibersihkan setelah verifikasi (0 baris).
 - **axe-core (WCAG 2.0/2.1/2.2 A/AA):** 0 pelanggaran pada 16 skenario - 9 skenario alur normal (desktop 1440 & mobile 390 untuk ketiga langkah, dialog reset, dialog ringkasan desktop & mobile) + 7 skenario aturan/draft (master invalid desktop/mobile, sales belum lengkap desktop/mobile, KPI draft desktop/mobile, master kosong).
-- **Tampilan:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah alur normal dan state aturan (master invalid, sales belum lengkap, KPI draft) tanpa overflow halaman; `look.mjs` 1440/390 tanpa temuan. PDF A4 valid (sales & master) dan draft tetap 1 halaman dengan label DRAFT + daftar isu.
+- **Tampilan v3:** screenshot diperiksa pada 1440×900, 1024×768, 768×1024, 390×844 untuk ketiga langkah (kebijakan payout, kartu editor KPI, profil kode/faktor, chip gate, panel benefit/punishment) tanpa overflow halaman; `look.mjs` 1440/390 tanpa temuan. PDF A4 valid (sales & master) dan draft tetap 1 halaman.
 - **Build & lint:** `npm run build` dan `npm run typecheck` lulus; `npm run lint` hanya menyisakan 1 peringatan upstream shadcn di `src/components/ui/button.tsx` (`react/only-export-components`).
 
 ## Asumsi & batasan
 
 - Nama aplikasi yang tampil di UI adalah **KPI Sales Calculator** (bukan Takar/Takar Mu); identitas infrastruktur lama (repo GitHub, project Vercel/Neon `takar`, tabel `takar_sheets`, domain `takar-mu.vercel.app`) dipertahankan agar tautan live dan data yang sudah ada tetap berjalan.
 - Data lembar disimpan di browser perangkat pengguna dan di Neon Postgres (Singapura) melalui `/api/sheet`; tidak ada akun/autentikasi sehingga keamanan bergantung pada ID tautan acak yang sulit ditebak (jangan simpan data rahasia di lembar ini).
-- Perhitungan mengikuti template asli, termasuk pembulatan Rupiah ke terdekat dan pembatasan capaian pada batas maks.
+- Perhitungan v3 adalah redesign yang disetujui pengguna: diminishing return di atas target, cap payout terpisah, gate benefit/punishment, tipe/arah KPI, dan prorata faktor target menggantikan rumus linear template lama. Nilai lama tetap tertelusur lewat `linearScore`, sedangkan skor final memakai capaian efektif.
 - Bukan pengganti sistem HR/payroll: estimasi insentif bersifat simulasi untuk rapat, bukan pembayaran final.
 - Font: Fraunces Variable & Geist Variable (SIL Open Font License) via `@fontsource-variable`.
 

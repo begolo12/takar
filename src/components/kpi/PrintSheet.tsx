@@ -1,21 +1,19 @@
 import {
+  GATE_LABELS,
+  KPI_DIRECTION_LABELS,
+  KPI_KIND_LABELS,
   effectiveCapMax,
   formatNumberId,
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  normalizePayoutPolicy,
   validateWorkspace,
   type SalesPerson,
   type SheetComputation,
   type Workspace,
 } from '@/lib/kpi'
 import { TallyMark } from './BrandMark'
-
-const TIERS = [
-  { range: '< 85%', label: 'Di Bawah Target', detail: 'Insentif Rp 0' },
-  { range: '85% – <100%', label: 'Memenuhi Sebagian', detail: 'Proporsional skor akhir' },
-  { range: '≥ 100%', label: 'Optimal', detail: 'Target bonus × skor ÷ 100' },
-]
 
 type PrintSheetProps = {
   workspace: Workspace
@@ -36,6 +34,25 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
   const draftIssues = selected
     ? [...validation.master.issues, ...(selectedRules?.issues ?? [])]
     : validation.master.issues
+  const payout = normalizePayoutPolicy(master.payout)
+  const TIERS = [
+    {
+      range: `< ${formatNumberId(payout.bonusThresholdPct)}%`,
+      label: 'Di Bawah Target',
+      detail: 'Insentif Rp 0',
+    },
+    {
+      range: `${formatNumberId(payout.bonusThresholdPct)}% – <100%`,
+      label: 'Memenuhi Sebagian',
+      detail: 'Proporsional; dibatasi gate wajib',
+    },
+    {
+      range: '≥ 100%',
+      label: 'Optimal',
+      detail: `Maks. ${formatNumberId(payout.maxMultiplierPct)}% bonus dasar`,
+    },
+    { range: 'Gate kritis', label: 'Dibatasi Gate', detail: 'Insentif ditahan penuh' },
+  ]
 
   return (
     <div className="print-sheet" aria-hidden="true">
@@ -81,9 +98,15 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
               </em>
             </div>
             <div className="print-summary__item">
-              <span>Batas maks. skor</span>
-              <strong>{formatNumberId(effectiveCapMax(master.capMax))}%</strong>
-              <em>{isFinal ? computed.bonusNote : 'Hasil belum final'}</em>
+              <span>Multiplier final</span>
+              <strong>
+                {isFinal ? `${formatNumberId(computed.multiplier * 100, 1)}%` : '—'}
+              </strong>
+              <em>
+                {isFinal
+                  ? `dari skor ${formatNumberId(computed.scoreMultiplier * 100, 1)}% · batas multiplier ${formatNumberId(computed.gateCapMultiplier * 100, 1)}%`
+                  : 'Hasil belum final'}
+              </em>
             </div>
           </section>
 
@@ -106,7 +129,16 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
                 const actualBlank = row.actualMissing || row.actualInvalid
                 return (
                   <tr key={kpi.id}>
-                    <td>{kpi.name.trim() || `Indikator ${index + 1}`}</td>
+                    <td>
+                      {kpi.name.trim() || `Indikator ${index + 1}`}
+                      {kpi.gate !== 'none' ? (
+                        <span className="print-gate">
+                          {' '}
+                          · Gate {kpi.gate === 'critical' ? 'kritis' : 'wajib'} ≥{' '}
+                          {formatNumberId(row.gateMinPct ?? 0)}%
+                        </span>
+                      ) : null}
+                    </td>
                     <td>{kpi.unit.trim() || '—'}</td>
                     <td className="num tnum">{formatNumberId(row.weight)}%</td>
                     <td className="num tnum">{formatNumberId(row.target)}</td>
@@ -121,7 +153,11 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
                       {actualBlank
                         ? '—'
                         : `${formatPercent(row.rawPct, 1)}${
-                            row.isCapped ? ` (batas ${formatNumberId(row.cappedPct)}%)` : ''
+                            row.cappedPct !== row.effectivePct
+                              ? ` → efektif ${formatPercent(row.effectivePct, 1)}`
+                              : row.isCapped
+                                ? ` (batas ${formatNumberId(row.cappedPct)}%)`
+                                : ''
                           }`}
                     </td>
                     <td className="num tnum">
@@ -155,8 +191,9 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
               <strong>{formatRupiah(Math.max(0, Number(master.baseBonus) || 0))}</strong>
             </div>
             <div className="print-summary__item">
-              <span>Batas maks. skor</span>
+              <span>Batas maks. capaian</span>
               <strong>{formatNumberId(effectiveCapMax(master.capMax))}%</strong>
+              <em>Multiplier maks. {formatNumberId(payout.maxMultiplierPct)}%</em>
             </div>
             <div className="print-summary__item">
               <span>Total bobot</span>
@@ -177,7 +214,16 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
             <tbody>
               {master.kpis.map((kpi, index) => (
                 <tr key={kpi.id}>
-                  <td>{kpi.name.trim() || `Indikator ${index + 1}`}</td>
+                  <td>
+                    {kpi.name.trim() || `Indikator ${index + 1}`}
+                    <span className="print-gate">
+                      {' '}
+                      · {KPI_KIND_LABELS[kpi.kind]} · {KPI_DIRECTION_LABELS[kpi.direction]}
+                      {kpi.gate !== 'none'
+                        ? ` · ${GATE_LABELS[kpi.gate]} ≥ ${kpi.gateMinPct}%`
+                        : ''}
+                    </span>
+                  </td>
                   <td>{kpi.unit.trim() || '—'}</td>
                   <td className="num tnum">{formatNumberId(Math.max(0, Number(kpi.weight) || 0))}%</td>
                   <td className="num tnum">{formatNumberId(Math.max(0, Number(kpi.target) || 0))}</td>
@@ -194,6 +240,25 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
           </table>
         </>
       )}
+
+      {selected && computed && isFinal ? (
+        <section className="print-audit" aria-label="Benefit dan punishment">
+          <h3>Benefit &amp; punishment terverifikasi</h3>
+          <ul>
+            {computed.benefitReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+            {computed.punishmentReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+            {computed.pointsToBonus > 0 ? (
+              <li>
+                Kurang {formatNumberId(computed.pointsToBonus, 2)} poin menuju ambang benefit.
+              </li>
+            ) : null}
+          </ul>
+        </section>
+      ) : null}
 
       {!isFinal && draftIssues.length > 0 ? (
         <section className="print-issues" aria-label="Aturan yang belum terpenuhi">
@@ -220,8 +285,11 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
           ))}
         </div>
         <p>
-          Bobot total harus tepat 100%. Capaian tiap indikator dibatasi batas maksimum; estimasi
-          insentif dibulatkan ke Rupiah terdekat dan bersifat simulasi untuk rapat evaluasi.
+          Bobot total harus tepat 100%. Poin di atas target bernilai{' '}
+          {formatNumberId(payout.overTargetFactorPct)}%; multiplier dibatasi{' '}
+          {formatNumberId(payout.maxMultiplierPct)}%. Gate wajib gagal membatasi multiplier{' '}
+          {formatNumberId(payout.requiredGateCapPct)}%, gate kritis gagal menahan insentif penuh.
+          Estimasi dibulatkan ke Rupiah terdekat dan bersifat simulasi untuk rapat evaluasi.
         </p>
       </section>
 

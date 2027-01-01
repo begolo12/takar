@@ -11,6 +11,8 @@ import {
 type ResultPanelProps = {
   personName: string
   period: string
+  personCode?: string
+  targetFactor?: string
   computed: SheetComputation
   summaryText: string
   isFinal: boolean
@@ -20,6 +22,8 @@ type ResultPanelProps = {
 export function ResultPanel({
   personName,
   period,
+  personCode,
+  targetFactor,
   computed,
   summaryText,
   isFinal,
@@ -30,11 +34,22 @@ export function ResultPanel({
     statusLabel,
     finalScore,
     bonusAmount,
-    bonusNote,
     totalWeight,
     weightDelta,
     weightValid,
+    benefitReasons,
+    punishmentReasons,
+    pointsToBonus,
+    pointsToOptimal,
+    multiplier,
+    scoreMultiplier,
+    gateCapMultiplier,
   } = computed
+  const codeLabel = personCode?.trim()
+  const factorLabel =
+    targetFactor?.trim() && targetFactor.trim() !== '1'
+      ? `Faktor target ×${targetFactor.trim()}`
+      : null
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
   const copyTimerRef = useRef<number | null>(null)
@@ -68,7 +83,11 @@ export function ResultPanel({
           <p className="result-eyebrow">Hasil evaluasi KPI</p>
           <p className="result-person truncate">{personName.trim() || 'Sales tanpa nama'}</p>
         </div>
-        <span className="period-chip tnum">{period.trim() || '—'}</span>
+        <span className="period-chip tnum">
+          {period.trim() || '—'}
+          {codeLabel ? ` · ${codeLabel}` : ''}
+          {factorLabel ? ` · ${factorLabel}` : ''}
+        </span>
       </div>
 
       <div className="result-grid">
@@ -98,7 +117,7 @@ export function ResultPanel({
           <p className="bonus-value tnum">{isFinal ? formatRupiah(bonusAmount) : '—'}</p>
           <p className="bonus-note">
             {isFinal
-              ? bonusNote
+              ? `Multiplier final ${formatNumberId(multiplier * 100, 1)}% · dari skor ${formatNumberId(scoreMultiplier * 100, 1)}% · batas multiplier ${formatNumberId(gateCapMultiplier * 100, 1)}%`
               : 'Belum dapat difinalkan. Perbaiki aturan master dan lengkapi seluruh realisasi.'}
           </p>
         </div>
@@ -146,6 +165,34 @@ export function ResultPanel({
           </span>
         </button>
       </div>
+
+      {isFinal && (benefitReasons.length > 0 || punishmentReasons.length > 0) ? (
+        <div className="result-reasons">
+          {benefitReasons.map((reason) => (
+            <p key={reason} className="result-reason result-reason--benefit">
+              <Check className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+              <span>{reason}</span>
+            </p>
+          ))}
+          {punishmentReasons.map((reason) => (
+            <p key={reason} className="result-reason result-reason--punishment">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>{reason}</span>
+            </p>
+          ))}
+          {pointsToBonus > 0 ? (
+            <p className="result-reason result-reason--punishment">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>Kurang {formatNumberId(pointsToBonus, 2)} poin menuju ambang benefit.</span>
+            </p>
+          ) : pointsToOptimal > 0 && status !== 'optimal' && status !== 'gated' ? (
+            <p className="result-reason result-reason--benefit">
+              <Check className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+              <span>Kurang {formatNumberId(pointsToOptimal, 2)} poin menuju skor optimal.</span>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {!isFinal ? (
         <p className="result-warning" role="status">

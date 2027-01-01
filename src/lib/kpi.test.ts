@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  DEFAULT_PAYOUT_POLICY,
   DEFAULT_SALES,
   MAX_SALES,
   computeKpis,
@@ -8,13 +9,16 @@ import {
   computeWorkspace,
   createDefaultWorkspace,
   createUniqueKpiName,
+  createUniqueSalesCode,
   createUniqueSalesName,
   effectiveCapMax,
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  isIntegerNumeric,
   isValidLegacySheet,
   isValidWorkspace,
+  isValidWorkspaceV2,
   masterWeightValid,
   parseNumber,
   parseNumericField,
@@ -23,60 +27,100 @@ import {
   validateSales,
   validateWorkspace,
   type MasterKpi,
+  type SalesPerson,
   type Workspace,
   type WorkspaceMaster,
 } from './kpi.ts'
+
+function testKpi(overrides: Partial<MasterKpi> & Pick<MasterKpi, 'id'>): MasterKpi {
+  return {
+    name: 'KPI',
+    unit: 'Unit',
+    kind: 'decimal',
+    direction: 'higher',
+    gate: 'none',
+    gateMinPct: '',
+    weight: '0',
+    target: '10',
+    ...overrides,
+  }
+}
+
+function testSales(overrides: Partial<SalesPerson> & Pick<SalesPerson, 'id'>): SalesPerson {
+  return {
+    name: 'Sales 1',
+    code: 'SLS-T1',
+    targetFactor: '1',
+    actuals: {},
+    ...overrides,
+  }
+}
 
 function single(weight: string, target: string, actual: string, overrides: Partial<WorkspaceMaster> = {}) {
   const master: WorkspaceMaster = {
     period: 'Q1 2027',
     capMax: '120',
     baseBonus: '5000000',
-    kpis: [{ id: 'k1', name: 'KPI', unit: 'Unit', weight, target }],
+    payout: { ...DEFAULT_PAYOUT_POLICY },
+    kpis: [testKpi({ id: 'k1', weight, target })],
     ...overrides,
   }
-  return computePerson(master, { id: 's1', name: 'Sales 1', actuals: { k1: actual } })
+  return computePerson(master, testSales({ id: 's1', actuals: { k1: actual } }))
 }
 
 function workspaceWith(kpis: MasterKpi[], actuals: Record<string, string>): Workspace {
   return {
-    version: 2,
-    master: { period: 'Q1 2027', capMax: '120', baseBonus: '5000000', kpis },
-    sales: [{ id: 's1', name: 'Sales 1', actuals }],
+    version: 3,
+    master: {
+      period: 'Q1 2027',
+      capMax: '120',
+      baseBonus: '5000000',
+      payout: { ...DEFAULT_PAYOUT_POLICY },
+      kpis,
+    },
+    sales: [testSales({ id: 's1', actuals })],
   }
 }
 
-test('data contoh menghasilkan skor dan insentif yang sama seperti rumus acuan', () => {
+test('data contoh v3 memakai diminishing return di atas target dan gate yang lulus', () => {
   const workspace = createDefaultWorkspace()
   const result = computeWorkspace(workspace)
   assert.equal(result.totalSales, 2)
   assert.equal(result.validSalesCount, 2)
+  assert.equal(result.finalSalesCount, 2)
 
   const andi = result.persons.find((item) => item.salesId === 'sales-andi')!.computed
   assert.equal(andi.weightValid, true)
   assert.equal(andi.totalWeight, 100)
   assert.equal(andi.status, 'partial')
-  assert.ok(Math.abs(andi.finalScore - 93.86666666666666) < 1e-9)
-  assert.equal(andi.bonusAmount, 4693333)
-  assert.equal(formatPercent(andi.finalScore), '93,9%')
-  assert.equal(formatPercent(andi.finalScore, 2), '93,87%')
-  assert.equal(formatRupiah(andi.bonusAmount), 'Rp 4.693.333')
+  assert.ok(Math.abs(andi.finalScore - 93.29166666666667) < 1e-9)
+  assert.ok(Math.abs(andi.linearScore - 93.86666666666666) < 1e-9)
+  assert.equal(andi.bonusAmount, 4664583)
+  assert.equal(formatPercent(andi.finalScore), '93,3%')
+  assert.equal(formatPercent(andi.finalScore, 2), '93,29%')
+  assert.equal(formatRupiah(andi.bonusAmount), 'Rp 4.664.583')
+  assert.deepEqual(andi.gateFailedCriticalIds, [])
+  assert.deepEqual(andi.gateFailedRequiredIds, [])
 
   const sari = result.persons.find((item) => item.salesId === 'sales-sari')!.computed
   assert.equal(sari.status, 'optimal')
-  assert.ok(Math.abs(sari.finalScore - 107.63333333333334) < 1e-9)
-  assert.equal(sari.bonusAmount, 5381667)
+  assert.ok(Math.abs(sari.finalScore - 103.8166666667) < 1e-9)
+  assert.equal(sari.bonusAmount, 5190833)
 
-  assert.ok(Math.abs(result.averageScore - 100.75) < 1e-9)
-  assert.equal(result.totalBonus, 10075000)
+  assert.ok(Math.abs(result.averageScore - 98.55416666666667) < 1e-9)
+  assert.equal(result.totalBonus, 9855416)
+  assert.equal(result.finalAverageScore, result.averageScore)
+  assert.equal(result.finalTotalBonus, result.totalBonus)
 })
 
-test('skor >= 100 optimal dengan multiplier skor/100 (bisa di atas 100%)', () => {
+test('poin di atas target bernilai 50% (diminishing return) dan multiplier tetap dibawah cap', () => {
   const result = single('100', '100', '120')
   assert.equal(result.status, 'optimal')
-  assert.ok(Math.abs(result.finalScore - 120) < 1e-9)
-  assert.ok(Math.abs(result.multiplier - 1.2) < 1e-9)
-  assert.equal(result.bonusAmount, 6000000)
+  assert.equal(result.rows[0].rawPct, 120)
+  assert.equal(result.rows[0].effectivePct, 110)
+  assert.ok(Math.abs(result.finalScore - 110) < 1e-9)
+  assert.ok(Math.abs(result.multiplier - 1.1) < 1e-9)
+  assert.equal(result.bonusAmount, 5500000)
 })
 
 test('skor 85 sampai di bawah 100 memenuhi sebagian dan proporsional', () => {
@@ -95,8 +139,8 @@ test('skor di bawah 85 tidak mendapat bonus', () => {
 test('target 0 atau negatif tidak menghasilkan pembagian tak hingga', () => {
   const workspace = workspaceWith(
     [
-      { id: 'k1', name: 'A', unit: 'U', weight: '50', target: '0' },
-      { id: 'k2', name: 'B', unit: 'U', weight: '50', target: '-5' },
+      { id: 'k1', name: 'A', unit: 'U', weight: '50', target: '0', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
+      { id: 'k2', name: 'B', unit: 'U', weight: '50', target: '-5', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
     ],
     { k1: '10', k2: '10' },
   )
@@ -111,7 +155,8 @@ test('batas maksimum membatasi capaian dan menandai baris yang terpotong', () =>
   const result = single('100', '100', '150', { capMax: '120' })
   assert.equal(result.rows[0].rawPct, 150)
   assert.equal(result.rows[0].cappedPct, 120)
-  assert.equal(result.rows[0].weightedScore, 120)
+  assert.equal(result.rows[0].effectivePct, 110)
+  assert.ok(Math.abs(result.rows[0].weightedScore - 110) < 1e-9)
   assert.equal(result.rows[0].isCapped, true)
 })
 
@@ -125,17 +170,17 @@ test('batas maksimum efektif dijepit 100-200 dan default 120 saat kosong', () =>
 
 test('validasi total bobot master dan selisih', () => {
   const invalid = masterWeightValid([
-    { id: 'k1', name: 'A', unit: 'U', weight: '40', target: '100' },
-    { id: 'k2', name: 'B', unit: 'U', weight: '50', target: '100' },
+    { id: 'k1', name: 'A', unit: 'U', weight: '40', target: '100', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
+    { id: 'k2', name: 'B', unit: 'U', weight: '50', target: '100', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
   ])
   assert.equal(invalid.weightValid, false)
   assert.equal(invalid.weightDelta, -10)
   assert.equal(formatWeightDelta(invalid.weightDelta), '−10%')
 
   const decimalValid = masterWeightValid([
-    { id: 'k1', name: 'A', unit: 'U', weight: '33.33', target: '100' },
-    { id: 'k2', name: 'B', unit: 'U', weight: '33.33', target: '100' },
-    { id: 'k3', name: 'C', unit: 'U', weight: '33.34', target: '100' },
+    { id: 'k1', name: 'A', unit: 'U', weight: '33.33', target: '100', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
+    { id: 'k2', name: 'B', unit: 'U', weight: '33.33', target: '100', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
+    { id: 'k3', name: 'C', unit: 'U', weight: '33.34', target: '100', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' },
   ])
   assert.equal(decimalValid.weightValid, true)
   assert.equal(formatWeightDelta(decimalValid.weightDelta), '0%')
@@ -175,18 +220,22 @@ test('parseStoredWorkspace memulihkan workspace v2 (longgar) dan membuang sisa r
         baseBonus: 7000000,
         kpis: [{ id: 'k1', name: 'Closing', unit: 'Deal', weight: 100, target: '10' }],
       },
-      sales: [{ id: 's1', name: 'Rina', actuals: { k1: 9, orphan: '5' } }],
+      sales: [{ id: 's1', name: 'Rina', code: 'SLS-T2', targetFactor: '1', actuals: { k1: 9, orphan: '5' } }],
     }),
   )
   assert.equal(restored.master.period, 'Q2 2027')
   assert.equal(restored.master.capMax, '110')
   assert.equal(restored.master.baseBonus, '7000000')
   assert.equal(restored.master.kpis[0].weight, '100')
+  assert.equal(restored.master.kpis[0].kind, 'count')
+  assert.equal(restored.version, 3)
   assert.equal(restored.sales[0].name, 'Rina')
+  assert.equal(restored.sales[0].code, 'SLS-001')
+  assert.equal(restored.sales[0].targetFactor, '1')
   assert.deepEqual(restored.sales[0].actuals, { k1: '9' })
 })
 
-test('migrasi lembar v1 menjadi workspace v2 dengan satu sales', () => {
+test('migrasi lembar v1 menjadi workspace v3 dengan satu sales', () => {
   const legacy = {
     version: 1,
     meta: { salesName: 'Tim Alpha', period: 'Q2 2027', capMax: '110', baseBonus: '7000000' },
@@ -196,7 +245,7 @@ test('migrasi lembar v1 menjadi workspace v2 dengan satu sales', () => {
   }
   assert.equal(isValidLegacySheet(legacy), true)
   const restored = parseStoredWorkspace(JSON.stringify(legacy))
-  assert.equal(restored.version, 2)
+  assert.equal(restored.version, 3)
   assert.equal(restored.master.period, 'Q2 2027')
   assert.equal(restored.master.capMax, '110')
   assert.equal(restored.master.kpis.length, 1)
@@ -204,11 +253,17 @@ test('migrasi lembar v1 menjadi workspace v2 dengan satu sales', () => {
     id: 'a',
     name: 'Closing',
     unit: 'Deal',
+    kind: 'count',
+    direction: 'higher',
+    gate: 'none',
+    gateMinPct: '',
     weight: '100',
     target: '10',
   })
   assert.equal(restored.sales.length, 1)
   assert.equal(restored.sales[0].name, 'Tim Alpha')
+  assert.equal(restored.sales[0].code, 'SLS-001')
+  assert.equal(restored.sales[0].targetFactor, '1')
   assert.equal(restored.sales[0].actuals.a, '9')
 
   const computed = computeWorkspace(restored).persons[0].computed
@@ -258,10 +313,38 @@ test('isValidWorkspace menerima workspace valid dan menolak payload rusak', () =
       sales: Array.from({ length: MAX_SALES + 1 }, (_, index) => ({
         id: `s-${index}`,
         name: `Sales ${index}`,
+        code: `SLS-${index}`,
+        targetFactor: '1',
         actuals: {},
       })),
     }),
     false,
+  )
+  assert.equal(isValidWorkspace({ ...base, version: 2 }), false)
+  assert.equal(
+    isValidWorkspace({
+      ...base,
+      master: {
+        ...base.master,
+        kpis: base.master.kpis.map((kpi, index) =>
+          index === 0 ? { ...kpi, kind: 'unknown' as never } : kpi,
+        ),
+      },
+    }),
+    false,
+  )
+  assert.equal(
+    isValidWorkspaceV2({
+      version: 2,
+      master: {
+        period: 'Q1 2027',
+        capMax: '120',
+        baseBonus: '5000000',
+        kpis: [{ id: 'k1', name: 'Closing', unit: 'Deal', weight: '100', target: '10' }],
+      },
+      sales: [{ id: 's1', name: 'Rina', actuals: { k1: '9' } }],
+    }),
+    true,
   )
   assert.equal(
     isValidWorkspace({
@@ -358,7 +441,7 @@ test('validateMaster menerima template valid dan menolak aturan yang dilanggar',
 
   const invalidRow = validateMaster({
     ...base,
-    kpis: [{ id: 'k1', name: ' ', unit: '', weight: '0', target: '0' }],
+    kpis: [{ id: 'k1', name: ' ', unit: '', weight: '0', target: '0', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' }],
   })
   assert.equal(invalidRow.valid, false)
   assert.deepEqual(invalidRow.rows.k1, {
@@ -368,6 +451,35 @@ test('validateMaster menerima template valid dan menolak aturan yang dilanggar',
     target: true,
   })
   assert.ok(invalidRow.issues.some((issue) => issue.code === 'kpi-weight-total'))
+  assert.ok(invalidRow.issues.some((issue) => issue.code === 'master-too-few'))
+
+  const badPayout = validateMaster({
+    ...base,
+    payout: { ...base.payout, bonusThresholdPct: '100' },
+  })
+  assert.equal(badPayout.payoutValid, false)
+  assert.ok(badPayout.issues.some((issue) => issue.code === 'payout-invalid'))
+
+  const percentTarget = validateMaster({
+    ...base,
+    kpis: base.kpis.map((kpi, index) => (index === 1 ? { ...kpi, target: '101' } : kpi)),
+  })
+  assert.equal(percentTarget.rows['kpi-gpm']?.target, true)
+
+  const tooHeavy = validateMaster({
+    ...base,
+    kpis: base.kpis.map((kpi, index) =>
+      index === 0 ? { ...kpi, weight: '61' } : index === 1 ? { ...kpi, weight: '39' } : { ...kpi, weight: '0' },
+    ),
+  })
+  assert.equal(tooHeavy.rows['kpi-revenue']?.weightTooHigh, true)
+  assert.ok(tooHeavy.issues.some((issue) => issue.code === 'kpi-weight-too-high'))
+
+  const badGate = validateMaster({
+    ...base,
+    kpis: base.kpis.map((kpi, index) => (index === 0 ? { ...kpi, gateMinPct: '0' } : kpi)),
+  })
+  assert.equal(badGate.rows['kpi-revenue']?.gateMin, true)
 
   const wrongTotal = validateMaster({
     ...base,
@@ -393,13 +505,13 @@ test('validateSales mewajibkan nama unik dan seluruh realisasi terisi angka >= 0
   )
 
   const zeroFilled = validateSales(master, [
-    { id: 's-zero', name: 'Nol', actuals: zeroActuals },
+    { id: 's-zero', name: 'Nol', code: 'SLS-T3', targetFactor: '1', actuals: zeroActuals },
   ])
   assert.equal(zeroFilled.valid, true)
   assert.deepEqual(zeroFilled.persons['s-zero'].missingKpiIds, [])
 
   const missing = validateSales(master, [
-    { id: 's-miss', name: 'Kurang', actuals: { 'kpi-revenue': '10' } },
+    { id: 's-miss', name: 'Kurang', code: 'SLS-T4', targetFactor: '1', actuals: { 'kpi-revenue': '10' } },
   ])
   assert.equal(missing.valid, false)
   assert.equal(missing.persons['s-miss'].valid, false)
@@ -407,22 +519,22 @@ test('validateSales mewajibkan nama unik dan seluruh realisasi terisi angka >= 0
   assert.ok(missing.issues.some((issue) => issue.code === 'actual-missing'))
 
   const invalidValue = validateSales(master, [
-    { id: 's-bad', name: 'Bad', actuals: { ...fullActuals, 'kpi-revenue': '-5' } },
+    { id: 's-bad', name: 'Bad', code: 'SLS-T5', targetFactor: '1', actuals: { ...fullActuals, 'kpi-revenue': '-5' } },
   ])
   assert.equal(invalidValue.valid, false)
   assert.deepEqual(invalidValue.persons['s-bad'].invalidKpiIds, ['kpi-revenue'])
   assert.ok(invalidValue.issues.some((issue) => issue.code === 'actual-invalid'))
 
   const duplicateNames = validateSales(master, [
-    { id: 's-1', name: 'Andi Pratama', actuals: { ...fullActuals } },
-    { id: 's-2', name: '  andi   pratama ', actuals: { ...fullActuals } },
+    { id: 's-1', name: 'Andi Pratama', code: 'SLS-T6', targetFactor: '1', actuals: { ...fullActuals } },
+    { id: 's-2', name: '  andi   pratama ', code: 'SLS-T7', targetFactor: '1', actuals: { ...fullActuals } },
   ])
   assert.equal(duplicateNames.valid, false)
   assert.equal(duplicateNames.persons['s-1'].nameIssue, 'duplicate')
   assert.ok(duplicateNames.issues.some((issue) => issue.code === 'sales-name-duplicate'))
 
   const blankName = validateSales(master, [
-    { id: 's-blank', name: '   ', actuals: { ...fullActuals } },
+    { id: 's-blank', name: '   ', code: 'SLS-T8', targetFactor: '1', actuals: { ...fullActuals } },
   ])
   assert.equal(blankName.valid, false)
   assert.equal(blankName.persons['s-blank'].nameIssue, 'missing')
@@ -431,6 +543,33 @@ test('validateSales mewajibkan nama unik dan seluruh realisasi terisi angka >= 0
   const noSales = validateSales(master, [])
   assert.equal(noSales.valid, false)
   assert.ok(noSales.issues.some((issue) => issue.code === 'sales-empty'))
+
+  const duplicateCode = validateSales(master, [
+    { id: 's-c1', name: 'Satu', code: 'SLS-DUP', targetFactor: '1', actuals: { ...fullActuals } },
+    { id: 's-c2', name: 'Dua', code: 'sls-dup', targetFactor: '1', actuals: { ...fullActuals } },
+  ])
+  assert.equal(duplicateCode.valid, false)
+  assert.equal(duplicateCode.persons['s-c1'].codeIssue, 'duplicate')
+  assert.ok(duplicateCode.issues.some((issue) => issue.code === 'sales-code-duplicate'))
+
+  const badFactor = validateSales(master, [
+    { id: 's-f', name: 'Faktor', code: 'SLS-F', targetFactor: '0', actuals: { ...fullActuals } },
+  ])
+  assert.equal(badFactor.valid, false)
+  assert.equal(badFactor.persons['s-f'].factorValid, false)
+  assert.ok(badFactor.issues.some((issue) => issue.code === 'sales-factor-invalid'))
+
+  const badKinds = validateSales(master, [
+    {
+      id: 's-kind',
+      name: 'Kind',
+      code: 'SLS-K',
+      targetFactor: '1',
+      actuals: { ...fullActuals, 'kpi-gpm': '101', 'kpi-akuisisi': '2.5' },
+    },
+  ])
+  assert.equal(badKinds.valid, false)
+  assert.deepEqual(badKinds.persons['s-kind'].invalidKpiIds, ['kpi-gpm', 'kpi-akuisisi'])
 })
 
 test('validateWorkspace menggabungkan aturan master dan sales', () => {
@@ -440,7 +579,7 @@ test('validateWorkspace menggabungkan aturan master dan sales', () => {
   const broken = {
     ...workspace,
     master: { ...workspace.master, period: '' },
-    sales: [{ id: 's1', name: 'Andi', actuals: {} }],
+    sales: [{ id: 's1', name: 'Andi', code: 'SLS-T9', targetFactor: '1', actuals: {} }],
   }
   const result = validateWorkspace(broken)
   assert.equal(result.valid, false)
@@ -454,32 +593,168 @@ test('createUniqueSalesName dan createUniqueKpiName menghindari nama ganda', () 
   assert.equal(createUniqueSalesName([]), 'Sales 1')
   assert.equal(
     createUniqueSalesName([
-      { id: 's1', name: 'Andi', actuals: {} },
-      { id: 's2', name: 'Sari', actuals: {} },
+      { id: 's1', name: 'Andi', code: 'SLS-T10', targetFactor: '1', actuals: {} },
+      { id: 's2', name: 'Sari', code: 'SLS-T11', targetFactor: '1', actuals: {} },
     ]),
     'Sales 3',
   )
   assert.equal(
     createUniqueSalesName([
-      { id: 's1', name: 'Sales 2', actuals: {} },
-      { id: 's2', name: 'Sari', actuals: {} },
-      { id: 's3', name: 'Budi', actuals: {} },
+      { id: 's1', name: 'Sales 2', code: 'SLS-T12', targetFactor: '1', actuals: {} },
+      { id: 's2', name: 'Sari', code: 'SLS-T13', targetFactor: '1', actuals: {} },
+      { id: 's3', name: 'Budi', code: 'SLS-T14', targetFactor: '1', actuals: {} },
     ]),
     'Sales 4',
   )
   assert.equal(
     createUniqueSalesName([
-      { id: 's1', name: 'Sales 2', actuals: {} },
-      { id: 's2', name: 'Sales 3', actuals: {} },
-      { id: 's3', name: 'Budi', actuals: {} },
+      { id: 's1', name: 'Sales 2', code: 'SLS-T15', targetFactor: '1', actuals: {} },
+      { id: 's2', name: 'Sales 3', code: 'SLS-T16', targetFactor: '1', actuals: {} },
+      { id: 's3', name: 'Budi', code: 'SLS-T17', targetFactor: '1', actuals: {} },
     ]),
     'Sales 4',
   )
+  assert.equal(createUniqueSalesCode([]), 'SLS-001')
+  assert.equal(
+    createUniqueSalesCode([
+      testSales({ id: 's1', name: 'Andi', code: 'SLS-001' }),
+      testSales({ id: 's2', name: 'Sari', code: 'SLS-002' }),
+    ]),
+    'SLS-003',
+  )
   assert.equal(createUniqueKpiName([]), 'Indikator baru')
-  const existing: MasterKpi = { id: 'k1', name: 'Indikator baru', unit: 'Unit', weight: '100', target: '1' }
+  const existing: MasterKpi = { id: 'k1', name: 'Indikator baru', unit: 'Unit', weight: '100', target: '1', kind: 'decimal', direction: 'higher', gate: 'none', gateMinPct: '' }
   assert.equal(createUniqueKpiName([existing]), 'Indikator baru 2')
   assert.equal(
     createUniqueKpiName([existing, { ...existing, id: 'k2', name: 'indikator baru 2' }]),
     'Indikator baru 3',
   )
+})
+
+test('gate kritis gagal menahan insentif penuh meskipun skor mencapai ambang benefit', () => {
+  const master: WorkspaceMaster = {
+    period: 'Q1 2027',
+    capMax: '120',
+    baseBonus: '5000000',
+    payout: { ...DEFAULT_PAYOUT_POLICY },
+    kpis: [
+      testKpi({ id: 'k1', weight: '50', target: '100', gate: 'critical', gateMinPct: '70' }),
+      testKpi({ id: 'k2', weight: '50', target: '100' }),
+    ],
+  }
+  const result = computePerson(
+    master,
+    testSales({ id: 's1', actuals: { k1: '60', k2: '200' } }),
+  )
+  assert.equal(result.finalScore, 85)
+  assert.equal(result.status, 'gated')
+  assert.equal(result.multiplier, 0)
+  assert.equal(result.bonusAmount, 0)
+  assert.equal(result.withheldAmount, 4250000)
+  assert.deepEqual(result.gateFailedCriticalIds, ['k1'])
+  assert.ok(result.punishmentReasons.some((reason) => reason.includes('ditahan penuh')))
+})
+
+test('gate wajib gagal membatasi multiplier dan mencegah status optimal', () => {
+  const master: WorkspaceMaster = {
+    period: 'Q1 2027',
+    capMax: '120',
+    baseBonus: '5000000',
+    payout: { ...DEFAULT_PAYOUT_POLICY },
+    kpis: [
+      testKpi({ id: 'k1', weight: '50', target: '100', gate: 'required', gateMinPct: '80' }),
+      testKpi({ id: 'k2', weight: '50', target: '100' }),
+    ],
+  }
+  const result = computePerson(
+    master,
+    testSales({ id: 's1', actuals: { k1: '70', k2: '130' } }),
+  )
+  assert.equal(result.finalScore, 90)
+  assert.equal(result.status, 'partial')
+  assert.equal(result.scoreMultiplier, 0.9)
+  assert.equal(result.gateCapMultiplier, 0.5)
+  assert.equal(result.multiplier, 0.5)
+  assert.equal(result.bonusAmount, 2500000)
+  assert.equal(result.withheldAmount, 2000000)
+})
+
+test('KPI lower-better dan faktor target prorata dihitung pada target efektif', () => {
+  const master: WorkspaceMaster = {
+    period: 'Q1 2027',
+    capMax: '120',
+    baseBonus: '5000000',
+    payout: { ...DEFAULT_PAYOUT_POLICY },
+    kpis: [
+      testKpi({ id: 'k1', kind: 'count', direction: 'lower', weight: '50', target: '10' }),
+      testKpi({ id: 'k2', weight: '50', target: '100' }),
+    ],
+  }
+  const lower = computePerson(
+    master,
+    testSales({ id: 's1', actuals: { k1: '5', k2: '100' } }),
+  )
+  assert.equal(lower.rows[0].rawPct, 200)
+  assert.equal(lower.rows[0].cappedPct, 120)
+  assert.equal(lower.rows[0].effectivePct, 110)
+  assert.equal(lower.finalScore, 105)
+
+  const prorated = computePerson(
+    master,
+    testSales({ id: 's2', targetFactor: '0.5', actuals: { k1: '5', k2: '50' } }),
+  )
+  assert.equal(prorated.rows[0].target, 5)
+  assert.equal(prorated.rows[1].target, 50)
+  assert.equal(prorated.rows[0].rawPct, 100)
+  assert.equal(prorated.finalScore, 100)
+})
+
+test('tipe persen dan jumlah menolak nilai yang mustahil secara fisik', () => {
+  const result = computeKpis(
+    { capMax: '120', baseBonus: '5000000' },
+    [
+      { id: 'k1', weight: '50', target: '20', actual: '101', kind: 'percent' },
+      { id: 'k2', weight: '50', target: '4', actual: '2.5', kind: 'count' },
+    ],
+  )
+  assert.equal(result.rows[0].actualInvalid, true)
+  assert.equal(result.rows[1].actualInvalid, true)
+  assert.equal(result.dataComplete, false)
+  assert.deepEqual(result.invalidKpiIds, ['k1', 'k2'])
+})
+
+test('computeWorkspace hanya meratakan sales final pada agregat utama', () => {
+  const workspace = createDefaultWorkspace()
+  const withDraft: Workspace = {
+    ...workspace,
+    sales: [
+      ...workspace.sales,
+      testSales({ id: 's-draft', name: 'Draft', code: 'SLS-DRAFT', actuals: { 'kpi-revenue': '10' } }),
+    ],
+  }
+  const result = computeWorkspace(withDraft)
+  assert.equal(result.totalSales, 3)
+  assert.equal(result.validSalesCount, 2)
+  assert.equal(result.invalidSalesCount, 1)
+  assert.ok(Math.abs(result.averageScore - 98.55416666666667) < 1e-9)
+  assert.ok(result.provisionalAverageScore < result.averageScore)
+  assert.equal(result.finalTotalBonus, 9855416)
+  assert.equal(result.statusCounts.optimal + result.statusCounts.partial, 2)
+})
+
+test('parser angka lokal menerima pemisah ribuan ganda dan helper bilangan bulat bekerja', () => {
+  assert.equal(parseNumericField('1.000.000'), 1000000)
+  assert.equal(parseNumericField('1.000.000,5'), 1000000.5)
+  assert.equal(parseNumericField('1,000,000'), 1000000)
+  assert.equal(isIntegerNumeric('4'), true)
+  assert.equal(isIntegerNumeric('4.5'), false)
+})
+
+test('pointsToBonus menunjukkan kekurangan poin menuju ambang benefit', () => {
+  const result = single('100', '100', '80')
+  assert.equal(result.status, 'below')
+  assert.equal(result.pointsToBonus, 5)
+  assert.equal(result.pointsToOptimal, 20)
+  assert.equal(result.bonusAmount, 0)
+  assert.ok(result.punishmentReasons.some((reason) => reason.includes('di bawah ambang')))
 })

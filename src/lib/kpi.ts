@@ -1,7 +1,15 @@
+export type KpiKind = 'percent' | 'count' | 'money' | 'decimal'
+export type KpiDirection = 'higher' | 'lower'
+export type GateLevel = 'none' | 'required' | 'critical'
+
 export type MasterKpi = {
   id: string
   name: string
   unit: string
+  kind: KpiKind
+  direction: KpiDirection
+  gate: GateLevel
+  gateMinPct: string
   weight: string
   target: string
 }
@@ -9,37 +17,58 @@ export type MasterKpi = {
 export type SalesPerson = {
   id: string
   name: string
+  code: string
+  targetFactor: string
   actuals: Record<string, string>
+}
+
+export type PayoutPolicy = {
+  bonusThresholdPct: string
+  maxMultiplierPct: string
+  overTargetFactorPct: string
+  requiredGateCapPct: string
 }
 
 export type WorkspaceMaster = {
   period: string
   capMax: string
   baseBonus: string
+  payout: PayoutPolicy
   kpis: MasterKpi[]
 }
 
 export type Workspace = {
-  version: 2
+  version: 3
   master: WorkspaceMaster
   sales: SalesPerson[]
 }
 
-export type PerformanceStatus = 'optimal' | 'partial' | 'below'
+export type PerformanceStatus = 'optimal' | 'partial' | 'below' | 'gated'
 
 export type KpiComputation = {
   id: string
+  kind: KpiKind
+  direction: KpiDirection
+  gate: GateLevel
+  gateMinPct: number | null
+  gateStatus: 'pass' | 'fail-required' | 'fail-critical' | 'none' | 'missing' | 'invalid'
   weight: number
+  /** Target efektif sesudah faktor target sales; sama dengan masterTarget bila faktor 1. */
   target: number
+  masterTarget: number
   actual: number
   rawPct: number
   cappedPct: number
+  effectivePct: number
   weightedScore: number
   isCapped: boolean
+  isAnomaly: boolean
   gapToTarget: number
+  unitsToTarget: number
+  unitsToGate: number
   /** Realisasi kosong tidak sama dengan nol; baris tetap dihitung 0 untuk pratinjau. */
   actualMissing: boolean
-  /** Nilai realisasi tersimpan tidak berupa angka >= 0 yang valid. */
+  /** Realisasi tidak valid untuk tipe satuannya (termasuk persen > 100% / hitungan desimal). */
   actualInvalid: boolean
 }
 
@@ -48,15 +77,30 @@ export type SheetComputation = {
   totalWeight: number
   weightDelta: number
   weightValid: boolean
+  /** Skor sesudah diminishing return di atas target. */
   finalScore: number
+  /** Skor linear lama (tanpa diminishing) untuk audit perbandingan. */
+  linearScore: number
   status: PerformanceStatus
   statusLabel: string
+  /** Multiplier sesudah ambang, cap payout, dan punishment gate; inilah yang dibayar. */
   multiplier: number
+  scoreMultiplier: number
+  maxMultiplier: number
+  gateCapMultiplier: number
   baseBonus: number
   bonusAmount: number
+  withheldAmount: number
+  unearnedAmount: number
   bonusNote: string
+  benefitReasons: string[]
+  punishmentReasons: string[]
   missingKpiIds: string[]
   invalidKpiIds: string[]
+  gateFailedRequiredIds: string[]
+  gateFailedCriticalIds: string[]
+  pointsToBonus: number
+  pointsToOptimal: number
   dataComplete: boolean
 }
 
@@ -68,26 +112,46 @@ export type PersonComputation = {
 export type WorkspaceComputation = {
   persons: PersonComputation[]
   totalSales: number
+  /** Hanya sales yang master + datanya valid (final). */
   validSalesCount: number
+  finalSalesCount: number
+  invalidSalesCount: number
+  /** Rata-rata hitung dari sales final saja. */
   averageScore: number
+  /** Total insentif dari sales final saja. */
   totalBonus: number
+  finalAverageScore: number
+  finalTotalBonus: number
+  provisionalAverageScore: number
+  provisionalTotalBonus: number
+  statusCounts: Record<PerformanceStatus, number>
 }
 
 export type NameIssue = 'missing' | 'duplicate'
 
 export type RuleIssueCode =
   | 'master-empty'
+  | 'master-too-few'
   | 'period-missing'
   | 'bonus-invalid'
+  | 'payout-invalid'
   | 'kpi-name-missing'
   | 'kpi-name-duplicate'
   | 'kpi-unit-missing'
+  | 'kpi-kind-invalid'
+  | 'kpi-direction-invalid'
+  | 'kpi-gate-invalid'
+  | 'kpi-gate-min-invalid'
   | 'kpi-weight-invalid'
+  | 'kpi-weight-too-high'
   | 'kpi-weight-total'
   | 'kpi-target-invalid'
   | 'sales-empty'
   | 'sales-name-missing'
   | 'sales-name-duplicate'
+  | 'sales-code-missing'
+  | 'sales-code-duplicate'
+  | 'sales-factor-invalid'
   | 'actual-missing'
   | 'actual-invalid'
 
@@ -101,7 +165,12 @@ export type RuleIssue = {
 export type KpiRuleIssues = {
   name?: NameIssue
   unit?: boolean
+  kind?: boolean
+  direction?: boolean
+  gate?: boolean
+  gateMin?: boolean
   weight?: boolean
+  weightTooHigh?: boolean
   target?: boolean
 }
 
@@ -109,6 +178,7 @@ export type MasterValidation = {
   valid: boolean
   periodValid: boolean
   bonusValid: boolean
+  payoutValid: boolean
   weight: { totalWeight: number; weightDelta: number; weightValid: boolean }
   rows: Record<string, KpiRuleIssues>
   issues: RuleIssue[]
@@ -118,6 +188,8 @@ export type PersonValidation = {
   valid: boolean
   nameValid: boolean
   nameIssue?: NameIssue
+  codeIssue?: NameIssue
+  factorValid: boolean
   missingKpiIds: string[]
   invalidKpiIds: string[]
   issues: RuleIssue[]
@@ -136,24 +208,118 @@ export type WorkspaceValidation = {
   issues: RuleIssue[]
 }
 
-export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v2'
-export const LEGACY_STORAGE_KEYS = ['takar.workspace.v2', 'takar.sheet.v1'] as const
+export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v3'
+export const LEGACY_STORAGE_KEYS = [
+  'kpi-sales-calculator.workspace.v2',
+  'takar.workspace.v2',
+  'takar.sheet.v1',
+] as const
 export const WEIGHT_TOLERANCE = 1e-6
 const SCORE_EPSILON = 1e-9
 
+export const MIN_KPIS = 3
+export const MAX_WEIGHT_PER_KPI = 60
+
+export const DEFAULT_PAYOUT_POLICY: PayoutPolicy = {
+  bonusThresholdPct: '85',
+  maxMultiplierPct: '120',
+  overTargetFactorPct: '50',
+  requiredGateCapPct: '50',
+}
+
+export const KPI_KIND_LABELS: Record<KpiKind, string> = {
+  percent: 'Persen (%)',
+  count: 'Jumlah (bulat)',
+  money: 'Nominal / uang',
+  decimal: 'Desimal',
+}
+
+export const KPI_DIRECTION_LABELS: Record<KpiDirection, string> = {
+  higher: 'Lebih besar lebih baik',
+  lower: 'Lebih kecil lebih baik',
+}
+
+export const GATE_LABELS: Record<GateLevel, string> = {
+  none: 'Tanpa gate',
+  required: 'Wajib',
+  critical: 'Kritis',
+}
+
 export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
-  { id: 'kpi-revenue', name: 'Revenue / Omzet Penjualan', unit: 'Rp Juta', weight: '40', target: '500' },
-  { id: 'kpi-gpm', name: 'Gross Profit Margin (GPM)', unit: '%', weight: '15', target: '20' },
-  { id: 'kpi-akuisisi', name: 'Akuisisi Klien Baru (PO Baru)', unit: 'Klien', weight: '15', target: '4' },
-  { id: 'kpi-collection', name: 'Collection Rate (Piutang Lancar)', unit: '%', weight: '15', target: '90' },
-  { id: 'kpi-conversion', name: 'Conversion Rate (Quotation ke PO)', unit: '%', weight: '10', target: '25' },
-  { id: 'kpi-crm', name: 'Kepatuhan CRM & Laporan', unit: 'Minggu', weight: '5', target: '4' },
+  {
+    id: 'kpi-revenue',
+    name: 'Revenue / Omzet Penjualan',
+    unit: 'Rp Juta',
+    kind: 'money',
+    direction: 'higher',
+    gate: 'critical',
+    gateMinPct: '70',
+    weight: '40',
+    target: '500',
+  },
+  {
+    id: 'kpi-gpm',
+    name: 'Gross Profit Margin (GPM)',
+    unit: '%',
+    kind: 'percent',
+    direction: 'higher',
+    gate: 'required',
+    gateMinPct: '80',
+    weight: '15',
+    target: '20',
+  },
+  {
+    id: 'kpi-akuisisi',
+    name: 'Akuisisi Klien Baru (PO Baru)',
+    unit: 'Klien',
+    kind: 'count',
+    direction: 'higher',
+    gate: 'required',
+    gateMinPct: '50',
+    weight: '15',
+    target: '4',
+  },
+  {
+    id: 'kpi-collection',
+    name: 'Collection Rate (Piutang Lancar)',
+    unit: '%',
+    kind: 'percent',
+    direction: 'higher',
+    gate: 'critical',
+    gateMinPct: '80',
+    weight: '15',
+    target: '90',
+  },
+  {
+    id: 'kpi-conversion',
+    name: 'Conversion Rate (Quotation ke PO)',
+    unit: '%',
+    kind: 'percent',
+    direction: 'higher',
+    gate: 'required',
+    gateMinPct: '50',
+    weight: '10',
+    target: '25',
+  },
+  {
+    id: 'kpi-crm',
+    name: 'Kepatuhan CRM & Laporan',
+    unit: 'Minggu',
+    kind: 'count',
+    direction: 'higher',
+    gate: 'none',
+    gateMinPct: '',
+    weight: '5',
+    target: '4',
+  },
 ]
 
 export const DEFAULT_SALES: SalesPerson[] = [
   {
     id: 'sales-andi',
     name: 'Andi Pratama',
+    code: 'SLS-001',
+    targetFactor: '1',
     actuals: {
       'kpi-revenue': '460',
       'kpi-gpm': '21',
@@ -166,6 +332,8 @@ export const DEFAULT_SALES: SalesPerson[] = [
   {
     id: 'sales-sari',
     name: 'Sari Dewi',
+    code: 'SLS-002',
+    targetFactor: '1',
     actuals: {
       'kpi-revenue': '520',
       'kpi-gpm': '22',
@@ -181,15 +349,17 @@ export const STATUS_LABELS: Record<PerformanceStatus, string> = {
   optimal: 'Optimal',
   partial: 'Memenuhi Sebagian',
   below: 'Di Bawah Target',
+  gated: 'Dibatasi Gate',
 }
 
 export function createDefaultWorkspace(): Workspace {
   return {
-    version: 2,
+    version: 3,
     master: {
       period: 'Q1 2027',
       capMax: '120',
       baseBonus: '5000000',
+      payout: { ...DEFAULT_PAYOUT_POLICY },
       kpis: DEFAULT_MASTER_KPIS.map((row) => ({ ...row })),
     },
     sales: DEFAULT_SALES.map((person) => ({ ...person, actuals: { ...person.actuals } })),
@@ -215,15 +385,67 @@ export function parseNumber(value: string | number | null | undefined): number {
 export function parseNumericField(value: string | null | undefined): number | null {
   if (value == null) return null
   const raw = String(value).trim()
-  if (raw === '' || !/^[0-9][0-9.,]*$/.test(raw)) return null
-  const normalized = raw.includes(',')
-    ? raw.includes('.') && raw.lastIndexOf('.') > raw.lastIndexOf(',')
-      ? raw.replace(/,/g, '')
-      : raw.replace(/\./g, '').replace(',', '.')
-    : raw
+  if (raw === '' || !/^[0-9][0-9.,]*$/.test(raw) || /[.,]$/.test(raw)) return null
+  const hasDot = raw.includes('.')
+  const hasComma = raw.includes(',')
+  let normalized: string
+  if (hasDot && hasComma) {
+    // Pemisah terakhir adalah desimal; pemisah lain adalah ribuan.
+    const decimalAt = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','))
+    normalized = raw.slice(0, decimalAt).replace(/[.,]/g, '') + '.' + raw.slice(decimalAt + 1)
+  } else if (hasComma) {
+    normalized = raw.split(',').length > 2 ? raw.replace(/,/g, '') : raw.replace(',', '.')
+  } else if (hasDot) {
+    normalized = raw.split('.').length > 2 ? raw.replace(/\./g, '') : raw
+  } else {
+    normalized = raw
+  }
   if (!/^[0-9]+(\.[0-9]+)?$/.test(normalized)) return null
   const parsed = Number(normalized)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+export function isIntegerNumeric(value: string | null | undefined): boolean {
+  const parsed = parseNumericField(value)
+  return parsed !== null && Number.isInteger(parsed)
+}
+
+/** Nilai >= 0 yang sah untuk satu tipe KPI; persen <= 100 dan hitungan harus bulat. */
+export function isValidValueForKind(value: string | null | undefined, kind: KpiKind): boolean {
+  const parsed = parseNumericField(value)
+  if (parsed === null || parsed < 0) return false
+  if (kind === 'percent' && parsed > 100) return false
+  if (kind === 'count' && !Number.isInteger(parsed)) return false
+  return true
+}
+
+export function isValidTargetForKind(value: string | null | undefined, kind: KpiKind): boolean {
+  const parsed = parseNumericField(value)
+  if (parsed === null || parsed <= 0) return false
+  if (kind === 'percent' && parsed > 100) return false
+  if (kind === 'count' && !Number.isInteger(parsed)) return false
+  return true
+}
+
+export type NormalizedPayout = {
+  bonusThresholdPct: number
+  maxMultiplierPct: number
+  overTargetFactorPct: number
+  requiredGateCapPct: number
+}
+
+/** Kebijakan payout efektif untuk komputasi; nilai master yang tidak valid kembali ke default (validasi tetap memblokir final). */
+export function normalizePayoutPolicy(payout: Partial<PayoutPolicy> | undefined): NormalizedPayout {
+  const pick = (raw: string | undefined, fallback: number, min: number, max: number) => {
+    const parsed = raw == null ? null : parseNumericField(raw)
+    return parsed === null ? fallback : clamp(parsed, min, max)
+  }
+  return {
+    bonusThresholdPct: pick(payout?.bonusThresholdPct, 85, 50, 99),
+    maxMultiplierPct: pick(payout?.maxMultiplierPct, 120, 100, 200),
+    overTargetFactorPct: pick(payout?.overTargetFactorPct, 50, 0, 100),
+    requiredGateCapPct: pick(payout?.requiredGateCapPct, 50, 0, 100),
+  }
 }
 
 /** Nama dinormalisasi untuk aturan wajib isi & unik (tanpa beda kapital/spasi). */
@@ -243,47 +465,121 @@ export function effectiveCapMax(raw: string): number {
 
 type KpiInput = {
   id: string
+  name?: string
   weight: string
   target: string
   actual: string
+  kind?: KpiKind
+  direction?: KpiDirection
+  gate?: GateLevel
+  gateMinPct?: string
+  /** Faktor prorata target sales; 1 = target master penuh. */
+  targetFactor?: string | number
 }
 
-/** Hitung KPI dari definisi master + nilai realisasi. Fungsi murni tanpa DOM/localStorage. */
-export function computeKpis(
-  master: Pick<WorkspaceMaster, 'capMax' | 'baseBonus'>,
-  items: KpiInput[],
-): SheetComputation {
+type ComputationMaster = Pick<WorkspaceMaster, 'capMax' | 'baseBonus'> & {
+  payout?: Partial<PayoutPolicy>
+}
+
+function directionalRawPct(
+  actual: number,
+  effectiveTarget: number,
+  direction: KpiDirection,
+  capMax: number,
+): number {
+  if (direction === 'lower') {
+    if (effectiveTarget <= 0) return actual <= 0 ? capMax : 0
+    if (actual <= 0) return capMax
+    return (effectiveTarget / actual) * 100
+  }
+  return effectiveTarget > 0 ? (actual / effectiveTarget) * 100 : 0
+}
+
+/** Poin di atas 100 hanya bernilai sebagian (diminishing return) agar over-target satu KPI tidak menutupi kegagalan KPI lain. */
+export function effectiveAchievementPct(cappedPct: number, overTargetFactorPct: number): number {
+  if (cappedPct <= 100) return cappedPct
+  return 100 + ((cappedPct - 100) * overTargetFactorPct) / 100
+}
+
+/** Hitung KPI v3 dari definisi master + realisasi. Fungsi murni tanpa DOM/localStorage. */
+export function computeKpis(master: ComputationMaster, items: KpiInput[]): SheetComputation {
   const capMax = effectiveCapMax(master.capMax)
   const baseBonus = Math.max(0, parseNumber(master.baseBonus))
+  const payout = normalizePayoutPolicy(master.payout)
 
   let totalWeight = 0
   let finalScore = 0
+  let linearScore = 0
 
-  const rows = items.map((item) => {
+  const rows = items.map((item): KpiComputation => {
+    const kind: KpiKind = item.kind ?? 'decimal'
+    const direction: KpiDirection = item.direction ?? 'higher'
+    const gate: GateLevel = item.gate ?? 'none'
+    const gateMinPct = gate === 'none' ? null : parseNumericField(item.gateMinPct ?? '')
+    const factorRaw =
+      typeof item.targetFactor === 'number' ? item.targetFactor : parseNumber(item.targetFactor ?? '1')
+    const targetFactor = factorRaw > 0 ? factorRaw : 1
     const weight = Math.max(0, parseNumber(item.weight))
-    const target = Math.max(0, parseNumber(item.target))
+    const masterTarget = Math.max(0, parseNumber(item.target))
+    const target = masterTarget * targetFactor
     const rawActual = String(item.actual ?? '')
     const parsedActual = parseNumericField(rawActual)
     const actualMissing = rawActual.trim() === ''
-    const actualInvalid = !actualMissing && (parsedActual === null || parsedActual < 0)
+    const actualInvalid =
+      !actualMissing && (parsedActual === null || !isValidValueForKind(rawActual, kind))
     const actual = Math.max(0, parseNumber(item.actual))
-    const rawPct = target > 0 ? (actual / target) * 100 : 0
+    const rawPct = directionalRawPct(actual, target, direction, capMax)
     const cappedPct = Math.min(rawPct, capMax)
-    const weightedScore = (cappedPct / 100) * weight
+    const effectivePct = effectiveAchievementPct(cappedPct, payout.overTargetFactorPct)
+    const weightedScore = (effectivePct / 100) * weight
 
     totalWeight += weight
     finalScore += weightedScore
+    linearScore += (cappedPct / 100) * weight
+
+    let gateStatus: KpiComputation['gateStatus'] = 'none'
+    if (actualMissing) gateStatus = 'missing'
+    else if (actualInvalid) gateStatus = 'invalid'
+    else if (gate !== 'none') {
+      const min = gateMinPct ?? 0
+      gateStatus =
+        rawPct + SCORE_EPSILON >= min
+          ? 'pass'
+          : gate === 'critical'
+            ? 'fail-critical'
+            : 'fail-required'
+    }
+
+    let unitsToGate = 0
+    if (gate !== 'none' && gateMinPct !== null && gateMinPct > 0 && !actualMissing && !actualInvalid) {
+      if (direction === 'higher') {
+        unitsToGate = Math.max(0, (target * gateMinPct) / 100 - actual)
+      } else {
+        unitsToGate = Math.max(0, actual - target / (gateMinPct / 100))
+      }
+    }
 
     return {
       id: item.id,
+      kind,
+      direction,
+      gate,
+      gateMinPct,
+      gateStatus,
       weight,
       target,
+      masterTarget,
       actual,
       rawPct,
       cappedPct,
+      effectivePct,
       weightedScore,
       isCapped: rawPct - capMax > 1e-9,
+      isAnomaly: rawPct - capMax > 1e-9 || rawPct > 300,
       gapToTarget: Math.min(rawPct, 100) - 100,
+      unitsToTarget:
+        direction === 'higher' ? Math.max(0, target - actual) : Math.max(0, actual - target),
+      unitsToGate,
       actualMissing,
       actualInvalid,
     }
@@ -291,16 +587,78 @@ export function computeKpis(
 
   const missingKpiIds = rows.filter((row) => row.actualMissing).map((row) => row.id)
   const invalidKpiIds = rows.filter((row) => row.actualInvalid).map((row) => row.id)
+  const gateFailedCriticalIds = rows
+    .filter((row) => row.gateStatus === 'fail-critical')
+    .map((row) => row.id)
+  const gateFailedRequiredIds = rows
+    .filter((row) => row.gateStatus === 'fail-required')
+    .map((row) => row.id)
   const dataComplete = rows.length > 0 && missingKpiIds.length === 0 && invalidKpiIds.length === 0
   const weightDelta = totalWeight - 100
   const weightValid = Math.abs(weightDelta) < WEIGHT_TOLERANCE
 
-  let status: PerformanceStatus = 'below'
-  if (finalScore >= 100 - SCORE_EPSILON) status = 'optimal'
-  else if (finalScore >= 85 - SCORE_EPSILON) status = 'partial'
-
-  const multiplier = status === 'below' ? 0 : finalScore / 100
+  const maxMultiplier = payout.maxMultiplierPct / 100
+  const scoreMultiplier =
+    finalScore >= payout.bonusThresholdPct - SCORE_EPSILON ? finalScore / 100 : 0
+  const preliminaryMultiplier = Math.min(scoreMultiplier, maxMultiplier)
+  const gateCapMultiplier =
+    gateFailedCriticalIds.length > 0
+      ? 0
+      : gateFailedRequiredIds.length > 0
+        ? payout.requiredGateCapPct / 100
+        : maxMultiplier
+  const multiplier = Math.min(preliminaryMultiplier, gateCapMultiplier)
   const bonusAmount = Math.round(baseBonus * multiplier)
+  const withheldAmount = Math.max(0, Math.round(baseBonus * preliminaryMultiplier) - bonusAmount)
+  const unearnedAmount = Math.max(0, Math.round(baseBonus) - bonusAmount)
+
+  let status: PerformanceStatus = 'below'
+  if (gateFailedCriticalIds.length > 0) status = 'gated'
+  else if (finalScore >= payout.bonusThresholdPct - SCORE_EPSILON) {
+    status =
+      finalScore >= 100 - SCORE_EPSILON && gateFailedRequiredIds.length === 0
+        ? 'optimal'
+        : 'partial'
+  }
+
+  const nameById = new Map(items.map((item) => [item.id, item.name?.trim() || item.id]))
+  const benefitReasons: string[] = []
+  const punishmentReasons: string[] = []
+  if (multiplier > 0) {
+    benefitReasons.push(
+      `Benefit ${formatPercent(multiplier * 100, 1)} dari bonus dasar pada skor final ${formatPercent(finalScore, 1)}.`,
+    )
+  }
+  if (scoreMultiplier > maxMultiplier + SCORE_EPSILON) {
+    benefitReasons.push(`Multiplier dibatasi maksimal ${formatPercent(payout.maxMultiplierPct, 1)}.`)
+  }
+  if (rows.some((row) => row.cappedPct > 100)) {
+    benefitReasons.push(
+      `Poin di atas target hanya bernilai ${formatPercent(payout.overTargetFactorPct, 1)} (diminishing return).`,
+    )
+  }
+  if (gateFailedCriticalIds.length > 0) {
+    punishmentReasons.push(
+      `Gate kritis gagal (${gateFailedCriticalIds.map((id) => nameById.get(id) ?? id).join(', ')}): insentif ditahan penuh.`,
+    )
+  }
+  if (gateFailedRequiredIds.length > 0) {
+    punishmentReasons.push(
+      `Gate wajib gagal (${gateFailedRequiredIds.map((id) => nameById.get(id) ?? id).join(', ')}): multiplier dibatasi ${formatPercent(payout.requiredGateCapPct, 1)}.`,
+    )
+  }
+  if (status === 'below' && gateFailedCriticalIds.length === 0) {
+    punishmentReasons.push(
+      `Skor di bawah ambang benefit ${formatPercent(payout.bonusThresholdPct, 1)}: insentif belum diperoleh.`,
+    )
+  }
+  if (withheldAmount > 0) {
+    punishmentReasons.push(`Bagian yang ditahan oleh cap/gate: ${formatRupiah(withheldAmount)}.`)
+  }
+  const bonusNote =
+    benefitReasons.length > 0 || punishmentReasons.length > 0
+      ? [...benefitReasons, ...punishmentReasons].join(' ')
+      : `Multiplier ${formatPercent(multiplier * 100, 1)} dari bonus dasar`
 
   return {
     rows,
@@ -308,17 +666,26 @@ export function computeKpis(
     weightDelta,
     weightValid,
     finalScore,
+    linearScore,
     status,
     statusLabel: STATUS_LABELS[status],
     multiplier,
+    scoreMultiplier,
+    maxMultiplier,
+    gateCapMultiplier,
     baseBonus,
     bonusAmount,
-    bonusNote:
-      status === 'below'
-        ? 'Skor < 85%: belum memenuhi syarat insentif'
-        : `Multiplier ${formatPercent(multiplier * 100, 1)} dari bonus dasar`,
+    withheldAmount,
+    unearnedAmount,
+    bonusNote,
+    benefitReasons,
+    punishmentReasons,
     missingKpiIds,
     invalidKpiIds,
+    gateFailedRequiredIds,
+    gateFailedCriticalIds,
+    pointsToBonus: Math.max(0, payout.bonusThresholdPct - finalScore),
+    pointsToOptimal: Math.max(0, 100 - finalScore),
     dataComplete,
   }
 }
@@ -328,9 +695,15 @@ export function computePerson(master: WorkspaceMaster, person: SalesPerson): She
     master,
     master.kpis.map((kpi) => ({
       id: kpi.id,
+      name: kpi.name,
       weight: kpi.weight,
       target: kpi.target,
       actual: person.actuals[kpi.id] ?? '',
+      kind: kpi.kind,
+      direction: kpi.direction,
+      gate: kpi.gate,
+      gateMinPct: kpi.gateMinPct,
+      targetFactor: person.targetFactor ?? '1',
     })),
   )
 }
@@ -340,14 +713,44 @@ export function computeWorkspace(workspace: Workspace): WorkspaceComputation {
     salesId: person.id,
     computed: computePerson(workspace.master, person),
   }))
+  const validation = validateWorkspace(workspace)
+  const finalPersons = persons.filter(
+    (item) =>
+      validation.master.valid && validation.sales.persons[item.salesId]?.valid === true,
+  )
   const totalSales = persons.length
-  const validSalesCount = persons.filter(
-    (item) => item.computed.weightValid && item.computed.dataComplete,
-  ).length
-  const averageScore =
-    totalSales > 0 ? persons.reduce((sum, item) => sum + item.computed.finalScore, 0) / totalSales : 0
-  const totalBonus = persons.reduce((sum, item) => sum + item.computed.bonusAmount, 0)
-  return { persons, totalSales, validSalesCount, averageScore, totalBonus }
+  const validSalesCount = finalPersons.length
+  const finalAverageScore =
+    finalPersons.length > 0
+      ? finalPersons.reduce((sum, item) => sum + item.computed.finalScore, 0) / finalPersons.length
+      : 0
+  const finalTotalBonus = finalPersons.reduce((sum, item) => sum + item.computed.bonusAmount, 0)
+  const provisionalAverageScore =
+    totalSales > 0
+      ? persons.reduce((sum, item) => sum + item.computed.finalScore, 0) / totalSales
+      : 0
+  const provisionalTotalBonus = persons.reduce((sum, item) => sum + item.computed.bonusAmount, 0)
+  const statusCounts: Record<PerformanceStatus, number> = {
+    optimal: 0,
+    partial: 0,
+    below: 0,
+    gated: 0,
+  }
+  for (const person of finalPersons) statusCounts[person.computed.status]++
+  return {
+    persons,
+    totalSales,
+    validSalesCount,
+    finalSalesCount: validSalesCount,
+    invalidSalesCount: totalSales - validSalesCount,
+    averageScore: finalAverageScore,
+    totalBonus: finalTotalBonus,
+    finalAverageScore,
+    finalTotalBonus,
+    provisionalAverageScore,
+    provisionalTotalBonus,
+    statusCounts,
+  }
 }
 
 /** Bobot master dipakai bersama; valid bila totalnya tepat 100%. */
@@ -357,27 +760,62 @@ export function masterWeightValid(kpis: MasterKpi[]): { totalWeight: number; wei
   return { totalWeight, weightDelta, weightValid: Math.abs(weightDelta) < WEIGHT_TOLERANCE }
 }
 
+const KPI_KINDS: KpiKind[] = ['percent', 'count', 'money', 'decimal']
+const KPI_DIRECTIONS: KpiDirection[] = ['higher', 'lower']
+const GATE_LEVELS: GateLevel[] = ['none', 'required', 'critical']
+
 /**
  * Validasi aturan master sebelum hasil KPI boleh difinalkan:
- * periode terisi, target bonus > 0, minimal 1 indikator, nama & satuan terisi,
- * nama unik, bobot > 0 dengan total 100%, dan target > 0.
+ * periode dan bonus valid, kebijakan payout masuk akal, minimal 3 indikator,
+ * nama & satuan terisi, nama unik, tipe/arah/gate valid, bobot > 0 (maks 60%)
+ * dengan total 100%, dan target sah menurut tipenya.
  */
 export function validateMaster(master: WorkspaceMaster): MasterValidation {
-  const periodValid = master.period.trim().length > 0
+  const periodValid = (master.period ?? '').trim().length > 0
   const bonusValue = parseNumericField(master.baseBonus)
   const bonusValid = bonusValue !== null && bonusValue > 0
+  const payout = master.payout
+  const threshold = parseNumericField(payout?.bonusThresholdPct ?? '')
+  const maxMultiplier = parseNumericField(payout?.maxMultiplierPct ?? '')
+  const overTargetFactor = parseNumericField(payout?.overTargetFactorPct ?? '')
+  const requiredGateCap = parseNumericField(payout?.requiredGateCapPct ?? '')
+  const payoutValid =
+    threshold !== null &&
+    threshold >= 50 &&
+    threshold <= 99 &&
+    maxMultiplier !== null &&
+    maxMultiplier >= 100 &&
+    maxMultiplier <= 200 &&
+    overTargetFactor !== null &&
+    overTargetFactor >= 0 &&
+    overTargetFactor <= 100 &&
+    requiredGateCap !== null &&
+    requiredGateCap >= 0 &&
+    requiredGateCap <= 100
   const weight = masterWeightValid(master.kpis)
   const rows: Record<string, KpiRuleIssues> = {}
   const issues: RuleIssue[] = []
 
   if (master.kpis.length === 0) {
-    issues.push({ code: 'master-empty', message: 'Tambahkan minimal satu indikator KPI.' })
+    issues.push({ code: 'master-empty', message: `Tambahkan minimal ${MIN_KPIS} indikator KPI.` })
+  } else if (master.kpis.length < MIN_KPIS) {
+    issues.push({
+      code: 'master-too-few',
+      message: `Minimal ${MIN_KPIS} indikator KPI agar penilaian berimbang (saat ini ${master.kpis.length}).`,
+    })
   }
   if (!periodValid) {
     issues.push({ code: 'period-missing', message: 'Periode evaluasi wajib diisi.' })
   }
   if (!bonusValid) {
     issues.push({ code: 'bonus-invalid', message: 'Target bonus penuh harus lebih dari Rp 0.' })
+  }
+  if (!payoutValid) {
+    issues.push({
+      code: 'payout-invalid',
+      message:
+        'Kebijakan payout tidak valid: ambang benefit 50–99%, multiplier maks 100–200%, nilai lebih target dan cap gate wajib 0–100%.',
+    })
   }
 
   const nameCounts = new Map<string, number>()
@@ -411,13 +849,50 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
       }
     }
 
-    if (kpi.unit.trim().length === 0) {
+    if ((kpi.unit ?? '').trim().length === 0) {
       row.unit = true
       issues.push({
         code: 'kpi-unit-missing',
         message: `Satuan ${label} wajib diisi.`,
         kpiId: kpi.id,
       })
+    }
+
+    const kindValid = KPI_KINDS.includes(kpi.kind)
+    if (!kindValid) {
+      row.kind = true
+      issues.push({
+        code: 'kpi-kind-invalid',
+        message: `Tipe ${label} harus dipilih (persen, jumlah, nominal, atau desimal).`,
+        kpiId: kpi.id,
+      })
+    }
+    if (!KPI_DIRECTIONS.includes(kpi.direction)) {
+      row.direction = true
+      issues.push({
+        code: 'kpi-direction-invalid',
+        message: `Arah ${label} harus dipilih (lebih besar atau lebih kecil yang lebih baik).`,
+        kpiId: kpi.id,
+      })
+    }
+    const gateValid = GATE_LEVELS.includes(kpi.gate)
+    if (!gateValid) {
+      row.gate = true
+      issues.push({
+        code: 'kpi-gate-invalid',
+        message: `Gate ${label} harus dipilih (tanpa gate, wajib, atau kritis).`,
+        kpiId: kpi.id,
+      })
+    } else if (kpi.gate !== 'none') {
+      const gateMin = parseNumericField(kpi.gateMinPct ?? '')
+      if (gateMin === null || gateMin <= 0 || gateMin > 100) {
+        row.gateMin = true
+        issues.push({
+          code: 'kpi-gate-min-invalid',
+          message: `Batas gate ${label} harus berupa capaian 1–100%.`,
+          kpiId: kpi.id,
+        })
+      }
     }
 
     const weightValue = parseNumericField(kpi.weight)
@@ -428,14 +903,25 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
         message: `Bobot ${label} harus berupa angka lebih dari 0%.`,
         kpiId: kpi.id,
       })
+    } else if (weightValue > MAX_WEIGHT_PER_KPI) {
+      row.weightTooHigh = true
+      issues.push({
+        code: 'kpi-weight-too-high',
+        message: `Bobot ${label} maksimal ${MAX_WEIGHT_PER_KPI}% agar tidak mendominasi skor.`,
+        kpiId: kpi.id,
+      })
     }
 
-    const targetValue = parseNumericField(kpi.target)
-    if (targetValue === null || targetValue <= 0) {
+    const targetValid = kindValid && isValidTargetForKind(kpi.target, kpi.kind)
+    if (!targetValid) {
       row.target = true
       issues.push({
         code: 'kpi-target-invalid',
-        message: `Target ${label} harus berupa angka lebih dari 0.`,
+        message: kindValid && kpi.kind === 'percent'
+          ? `Target ${label} harus 1–100%.`
+          : kindValid && kpi.kind === 'count'
+            ? `Target ${label} harus bilangan bulat lebih dari 0.`
+            : `Target ${label} harus berupa angka lebih dari 0.`,
         kpiId: kpi.id,
       })
     }
@@ -454,7 +940,8 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
   const valid =
     periodValid &&
     bonusValid &&
-    master.kpis.length > 0 &&
+    payoutValid &&
+    master.kpis.length >= MIN_KPIS &&
     weight.weightValid &&
     rowIssueCount === 0
 
@@ -462,6 +949,7 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     valid,
     periodValid,
     bonusValid,
+    payoutValid,
     weight,
     rows,
     issues,
@@ -469,8 +957,8 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
 }
 
 /**
- * Validasi aturan sales: minimal 1 sales, nama wajib & unik (tanpa beda kapital),
- * serta seluruh realisasi tiap indikator wajib diisi angka >= 0.
+ * Validasi aturan sales: minimal 1 sales, nama dan kode wajib & unik,
+ * faktor target prorata 0,01–2, serta seluruh realisasi sah menurut tipe KPI.
  * Realisasi kosong tidak dianggap nol.
  */
 export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): SalesValidation {
@@ -482,14 +970,17 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
   }
 
   const nameCounts = new Map<string, number>()
+  const codeCounts = new Map<string, number>()
   for (const person of sales) {
-    const key = normalizeNameKey(person.name)
+    const key = normalizeNameKey(person.name ?? '')
     if (key) nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
+    const codeKey = normalizeNameKey(person.code ?? '')
+    if (codeKey) codeCounts.set(codeKey, (codeCounts.get(codeKey) ?? 0) + 1)
   }
   sales.forEach((person, index) => {
     const personIssues: RuleIssue[] = []
-    const nameKey = normalizeNameKey(person.name)
-    const displayName = person.name.trim() || `sales baris ${index + 1}`
+    const nameKey = normalizeNameKey(person.name ?? '')
+    const displayName = (person.name ?? '').trim() || `sales baris ${index + 1}`
     let nameIssue: NameIssue | undefined
 
     if (!nameKey) {
@@ -504,6 +995,34 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
       personIssues.push({
         code: 'sales-name-duplicate',
         message: `Nama sales "${person.name.trim()}" dipakai lebih dari sekali.`,
+        salesId: person.id,
+      })
+    }
+
+    const codeKey = normalizeNameKey(person.code ?? '')
+    let codeIssue: NameIssue | undefined
+    if (!codeKey) {
+      codeIssue = 'missing'
+      personIssues.push({
+        code: 'sales-code-missing',
+        message: `Kode sales baris ${index + 1} wajib diisi.`,
+        salesId: person.id,
+      })
+    } else if ((codeCounts.get(codeKey) ?? 0) > 1) {
+      codeIssue = 'duplicate'
+      personIssues.push({
+        code: 'sales-code-duplicate',
+        message: `Kode sales "${person.code.trim()}" dipakai lebih dari sekali.`,
+        salesId: person.id,
+      })
+    }
+
+    const factorValue = parseNumericField(person.targetFactor ?? '')
+    const factorValid = factorValue !== null && factorValue > 0 && factorValue <= 2
+    if (!factorValid) {
+      personIssues.push({
+        code: 'sales-factor-invalid',
+        message: `Faktor target ${displayName} harus berupa angka 0,01–2 (1 = target penuh).`,
         salesId: person.id,
       })
     }
@@ -524,12 +1043,22 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
         })
         return
       }
+      const kindValid = KPI_KINDS.includes(kpi.kind)
       const parsed = parseNumericField(raw)
-      if (parsed === null || parsed < 0) {
+      const invalid =
+        parsed === null ||
+        parsed < 0 ||
+        (kindValid && !isValidValueForKind(raw, kpi.kind))
+      if (invalid) {
         invalidKpiIds.push(kpi.id)
         personIssues.push({
           code: 'actual-invalid',
-          message: `Realisasi ${label} untuk ${displayName} harus berupa angka >= 0.`,
+          message:
+            kindValid && kpi.kind === 'percent'
+              ? `Realisasi ${label} untuk ${displayName} harus 0–100%.`
+              : kindValid && kpi.kind === 'count'
+                ? `Realisasi ${label} untuk ${displayName} harus bilangan bulat >= 0.`
+                : `Realisasi ${label} untuk ${displayName} harus berupa angka >= 0.`,
           salesId: person.id,
           kpiId: kpi.id,
         })
@@ -537,24 +1066,33 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
     })
 
     const valid =
-      nameIssue === undefined && master.kpis.length > 0 && missingKpiIds.length === 0 && invalidKpiIds.length === 0
+      nameIssue === undefined &&
+      codeIssue === undefined &&
+      factorValid &&
+      master.kpis.length > 0 &&
+      missingKpiIds.length === 0 &&
+      invalidKpiIds.length === 0
 
     persons[person.id] = {
       valid,
       nameValid: nameIssue === undefined,
       nameIssue,
+      codeIssue,
+      factorValid,
       missingKpiIds,
       invalidKpiIds,
       issues: personIssues,
     }
   })
 
-  // Isu nama ganda dicatat sekali di daftar global, tetapi tetap tersedia per sales.
+  // Isu nama/kode ganda dicatat sekali di daftar global, tetapi tetap tersedia per sales.
   const seenDuplicateNames = new Set<string>()
   for (const person of sales) {
     for (const issue of persons[person.id]?.issues ?? []) {
-      if (issue.code === 'sales-name-duplicate') {
-        const key = normalizeNameKey(person.name)
+      if (issue.code === 'sales-name-duplicate' || issue.code === 'sales-code-duplicate') {
+        const key = `${issue.code}:${normalizeNameKey(
+          issue.code === 'sales-name-duplicate' ? person.name ?? '' : person.code ?? '',
+        )}`
         if (seenDuplicateNames.has(key)) continue
         seenDuplicateNames.add(key)
       }
@@ -637,10 +1175,18 @@ export function createUniqueKpiName(kpis: MasterKpi[]): string {
 
 /** Nama default sales baru yang dijamin belum dipakai (tanpa beda kapital). */
 export function createUniqueSalesName(sales: SalesPerson[]): string {
-  const used = new Set(sales.map((person) => normalizeNameKey(person.name)))
+  const used = new Set(sales.map((person) => normalizeNameKey(person.name ?? '')))
   let index = sales.length + 1
   while (used.has(`sales ${index}`)) index++
   return `Sales ${index}`
+}
+
+/** Kode sales default yang dijamin belum dipakai (tanpa beda kapital). */
+export function createUniqueSalesCode(sales: SalesPerson[]): string {
+  const used = new Set(sales.map((person) => normalizeNameKey(person.code ?? '')))
+  let index = sales.length + 1
+  while (used.has(`sls-${String(index).padStart(3, '0')}`)) index++
+  return `SLS-${String(index).padStart(3, '0')}`
 }
 
 export const MAX_KPIS = 100
@@ -661,7 +1207,43 @@ function toFieldString(value: unknown, fallback: string): string {
   return fallback
 }
 
-function readKpiList(raw: unknown): MasterKpi[] | null {
+function inferKpiKind(name: string, unit: string): KpiKind {
+  const unitText = unit.trim().toLowerCase()
+  const text = `${name} ${unit}`.toLowerCase()
+  if (unitText === '%' || unitText === 'persen') return 'percent'
+  if (/(klien|deal|po\b|unit|pcs|item|minggu|hari|orang|transaksi|call|kunjungan)/.test(text)) {
+    return 'count'
+  }
+  if (/(rp|rupiah|juta|miliar|idr|omzet|revenue|penjualan)/.test(text)) return 'money'
+  return 'decimal'
+}
+
+function inferGate(id: string, name: string): { gate: GateLevel; gateMinPct: string } {
+  const known: Record<string, { gate: GateLevel; gateMinPct: string }> = {
+    'kpi-revenue': { gate: 'critical', gateMinPct: '70' },
+    'kpi-gpm': { gate: 'required', gateMinPct: '80' },
+    'kpi-collection': { gate: 'critical', gateMinPct: '80' },
+  }
+  if (known[id]) return known[id]
+  const text = name.toLowerCase()
+  if (/(collection|piutang)/.test(text)) return { gate: 'critical', gateMinPct: '80' }
+  if (/(revenue|omzet)/.test(text)) return { gate: 'critical', gateMinPct: '70' }
+  if (/(margin|gpm)/.test(text)) return { gate: 'required', gateMinPct: '80' }
+  return { gate: 'none', gateMinPct: '' }
+}
+
+function readPayout(raw: unknown): PayoutPolicy {
+  const input =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Partial<PayoutPolicy>) : {}
+  return {
+    bonusThresholdPct: toFieldString(input.bonusThresholdPct, DEFAULT_PAYOUT_POLICY.bonusThresholdPct).slice(0, 24),
+    maxMultiplierPct: toFieldString(input.maxMultiplierPct, DEFAULT_PAYOUT_POLICY.maxMultiplierPct).slice(0, 24),
+    overTargetFactorPct: toFieldString(input.overTargetFactorPct, DEFAULT_PAYOUT_POLICY.overTargetFactorPct).slice(0, 24),
+    requiredGateCapPct: toFieldString(input.requiredGateCapPct, DEFAULT_PAYOUT_POLICY.requiredGateCapPct).slice(0, 24),
+  }
+}
+
+function readKpiList(raw: unknown, version: 2 | 3 = 3): MasterKpi[] | null {
   if (!Array.isArray(raw)) return null
   const seen = new Set<string>()
   const out: MasterKpi[] = []
@@ -672,10 +1254,31 @@ function readKpiList(raw: unknown): MasterKpi[] | null {
     let id = typeof item.id === 'string' && item.id.length > 0 ? item.id.slice(0, 80) : `kpi-restored-${index}`
     if (seen.has(id)) id = `${id}-${index}`
     seen.add(id)
+    const name = typeof item.name === 'string' ? item.name.slice(0, 160) : ''
+    const unit = typeof item.unit === 'string' ? item.unit.slice(0, 48) : ''
+    const kind = KPI_KINDS.includes(item.kind as KpiKind)
+      ? (item.kind as KpiKind)
+      : inferKpiKind(name, unit)
+    const direction = KPI_DIRECTIONS.includes(item.direction as KpiDirection)
+      ? (item.direction as KpiDirection)
+      : 'higher'
+    const inferredGate = inferGate(id, name)
+    const gate = GATE_LEVELS.includes(item.gate as GateLevel)
+      ? (item.gate as GateLevel)
+      : version === 2
+        ? inferredGate.gate
+        : 'none'
     out.push({
       id,
-      name: typeof item.name === 'string' ? item.name.slice(0, 160) : '',
-      unit: typeof item.unit === 'string' ? item.unit.slice(0, 48) : '',
+      name,
+      unit,
+      kind,
+      direction,
+      gate,
+      gateMinPct:
+        gate === 'none'
+          ? ''
+          : toFieldString(item.gateMinPct, version === 2 ? inferredGate.gateMinPct : '').slice(0, 24),
       weight: toFieldString(item.weight, '0').slice(0, 32),
       target: toFieldString(item.target, '0').slice(0, 32),
     })
@@ -683,9 +1286,10 @@ function readKpiList(raw: unknown): MasterKpi[] | null {
   return out
 }
 
-function readSalesList(raw: unknown, kpiIds: Set<string>): SalesPerson[] {
+function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 = 3): SalesPerson[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
+  const usedCodes = new Set<string>()
   const out: SalesPerson[] = []
   for (let index = 0; index < raw.length && out.length < MAX_SALES; index++) {
     const entry = raw[index]
@@ -702,16 +1306,30 @@ function readSalesList(raw: unknown, kpiIds: Set<string>): SalesPerson[] {
         actuals[key] = toFieldString(value, '').slice(0, 32)
       }
     }
+    // Lengkapi kode yang hilang/ganda (data lama) agar tersimpan sebagai kode unik v3.
+    const rawCode =
+      version === 3 ? toFieldString(item.code, '').trim().slice(0, 32) : ''
+    const codeKey = normalizeNameKey(rawCode)
+    let code = rawCode
+    if (!code || usedCodes.has(codeKey)) {
+      let next = out.length + 1
+      while (usedCodes.has(`sls-${String(next).padStart(3, '0')}`)) next++
+      code = `SLS-${String(next).padStart(3, '0')}`
+    }
+    usedCodes.add(normalizeNameKey(code))
     out.push({
       id,
       name: typeof item.name === 'string' ? item.name.slice(0, 160) : '',
+      code,
+      targetFactor:
+        version === 3 ? toFieldString(item.targetFactor, '1').slice(0, 24) || '1' : '1',
       actuals,
     })
   }
   return out
 }
 
-/** Migrasi lembar v1 (satu tim) menjadi workspace v2: KPI lama jadi master + satu sales. */
+/** Migrasi lembar v1 (satu tim) menjadi workspace v3: KPI lama jadi master + satu sales. */
 export function migrateLegacySheet(raw: unknown): Workspace | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const data = raw as {
@@ -730,10 +1348,17 @@ export function migrateLegacySheet(raw: unknown): Workspace | null {
     let id = typeof item.id === 'string' && item.id.length > 0 ? item.id.slice(0, 80) : `kpi-restored-${index}`
     if (seen.has(id)) id = `${id}-${index}`
     seen.add(id)
+    const legacyName = typeof item.name === 'string' ? item.name.slice(0, 160) : ''
+    const legacyUnit = typeof item.unit === 'string' ? item.unit.slice(0, 48) : ''
+    const inferredGate = inferGate(id, legacyName)
     kpis.push({
       id,
-      name: typeof item.name === 'string' ? item.name.slice(0, 160) : '',
-      unit: typeof item.unit === 'string' ? item.unit.slice(0, 48) : '',
+      name: legacyName,
+      unit: legacyUnit,
+      kind: inferKpiKind(legacyName, legacyUnit),
+      direction: 'higher',
+      gate: inferredGate.gate,
+      gateMinPct: inferredGate.gateMinPct,
       weight: toFieldString(item.weight, '0').slice(0, 32),
       target: toFieldString(item.target, '0').slice(0, 32),
     })
@@ -741,49 +1366,58 @@ export function migrateLegacySheet(raw: unknown): Workspace | null {
   }
   const salesName = typeof metaInput.salesName === 'string' ? metaInput.salesName.slice(0, 160) : ''
   return {
-    version: 2,
+    version: 3,
     master: {
       period: typeof metaInput.period === 'string' ? metaInput.period.slice(0, 80) : 'Q1 2027',
       capMax: toFieldString(metaInput.capMax, '120').slice(0, 24),
       baseBonus: toFieldString(metaInput.baseBonus, '5000000').slice(0, 32),
+      payout: { ...DEFAULT_PAYOUT_POLICY },
       kpis,
     },
     sales: [
       {
         id: 'sales-migrated-1',
         name: salesName || 'Sales 1',
+        code: 'SLS-001',
+        targetFactor: '1',
         actuals,
       },
     ],
   }
 }
 
-function parseWorkspaceObject(data: unknown): Workspace | null {
+export function parseWorkspaceObject(data: unknown): Workspace | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null
   const record = data as Partial<Workspace> & { master?: unknown }
   const version = (data as { version?: unknown }).version
   if (version === 1) return migrateLegacySheet(data)
-  if (version !== 2) return null
+  if (version !== 2 && version !== 3) return null
   const masterInput =
     record.master && typeof record.master === 'object' && !Array.isArray(record.master)
       ? (record.master as Partial<WorkspaceMaster>)
       : {}
-  const kpis = readKpiList(masterInput.kpis)
+  const kpis = readKpiList(masterInput.kpis, version as 2 | 3)
   const resolvedKpis = kpis ?? DEFAULT_MASTER_KPIS.map((row) => ({ ...row }))
   const kpiIds = new Set(resolvedKpis.map((kpi) => kpi.id))
   return {
-    version: 2,
+    version: 3,
     master: {
       period: typeof masterInput.period === 'string' ? masterInput.period.slice(0, 80) : '',
       capMax: toFieldString(masterInput.capMax, '120').slice(0, 24),
       baseBonus: toFieldString(masterInput.baseBonus, '5000000').slice(0, 32),
+      payout: readPayout(masterInput.payout),
       kpis: resolvedKpis,
     },
-    sales: readSalesList(record.sales, kpiIds),
+    sales: readSalesList(record.sales, kpiIds, version as 2 | 3),
   }
 }
 
-/** Pulihkan workspace dari localStorage (v2) atau migrasikan lembar v1; rusak → default. */
+/** Normalisasi payload v1/v2/v3 menjadi workspace v3 (untuk cloud/API). */
+export function normalizeWorkspacePayload(value: unknown): Workspace | null {
+  return parseWorkspaceObject(value)
+}
+
+/** Pulihkan workspace dari localStorage (v3/v2) atau migrasikan lembar v1; rusak → default. */
 export function parseStoredWorkspace(raw: string | null): Workspace {
   if (!raw) return createDefaultWorkspace()
   try {
@@ -794,12 +1428,23 @@ export function parseStoredWorkspace(raw: string | null): Workspace {
   }
 }
 
-/** Validasi ketat payload workspace untuk batas API/cloud. */
-export function isValidWorkspace(value: unknown): value is Workspace {
+export type WorkspaceV2 = {
+  version: 2
+  master: {
+    period: string
+    capMax: string
+    baseBonus: string
+    kpis: Array<{ id: string; name: string; unit: string; weight: string; target: string }>
+  }
+  sales: Array<{ id: string; name: string; actuals: Record<string, string> }>
+}
+
+/** Validasi struktural ketat payload v2 lama agar bisa dimigrasikan ke v3 server-side. */
+export function isValidWorkspaceV2(value: unknown): value is WorkspaceV2 {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const data = value as Partial<Workspace>
+  const data = value as Partial<WorkspaceV2>
   if (data.version !== 2) return false
-  const master = data.master as Partial<WorkspaceMaster> | undefined
+  const master = data.master as WorkspaceV2['master'] | undefined
   if (!master || typeof master !== 'object' || Array.isArray(master)) return false
   if (typeof master.period !== 'string' || master.period.length > 80) return false
   if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
@@ -808,7 +1453,7 @@ export function isValidWorkspace(value: unknown): value is Workspace {
   const kpiIds = new Set<string>()
   for (const entry of master.kpis) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-    const kpi = entry as Partial<MasterKpi>
+    const kpi = entry as Partial<WorkspaceV2['master']['kpis'][number]>
     if (typeof kpi.id !== 'string' || kpi.id.length < 1 || kpi.id.length > 80) return false
     if (kpiIds.has(kpi.id)) return false
     kpiIds.add(kpi.id)
@@ -822,11 +1467,75 @@ export function isValidWorkspace(value: unknown): value is Workspace {
   const salesIds = new Set<string>()
   for (const entry of data.sales) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const person = entry as Partial<WorkspaceV2['sales'][number]>
+    if (typeof person.id !== 'string' || person.id.length < 1 || person.id.length > 80) return false
+    if (salesIds.has(person.id)) return false
+    salesIds.add(person.id)
+    if (typeof person.name !== 'string' || person.name.length > 160) return false
+    if (!person.actuals || typeof person.actuals !== 'object' || Array.isArray(person.actuals)) return false
+    const entries = Object.entries(person.actuals as Record<string, unknown>)
+    if (entries.length > kpiIds.size) return false
+    for (const [key, val] of entries) {
+      if (!kpiIds.has(key)) return false
+      if (typeof val !== 'string' || val.length > 32) return false
+    }
+  }
+  return true
+}
+
+export function migrateWorkspaceV2(value: WorkspaceV2): Workspace {
+  return parseWorkspaceObject(value) ?? createDefaultWorkspace()
+}
+
+/** Validasi struktural ketat payload v3 untuk batas API/cloud. Nilai bisnis yang tidak valid tetap lolos sebagai draft. */
+export function isValidWorkspace(value: unknown): value is Workspace {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const data = value as Partial<Workspace>
+  if (data.version !== 3) return false
+  const master = data.master as Partial<WorkspaceMaster> | undefined
+  if (!master || typeof master !== 'object' || Array.isArray(master)) return false
+  if (typeof master.period !== 'string' || master.period.length > 80) return false
+  if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
+  if (typeof master.baseBonus !== 'string' || master.baseBonus.length > 32) return false
+  const payout = master.payout as Partial<PayoutPolicy> | undefined
+  if (!payout || typeof payout !== 'object' || Array.isArray(payout)) return false
+  for (const field of [
+    'bonusThresholdPct',
+    'maxMultiplierPct',
+    'overTargetFactorPct',
+    'requiredGateCapPct',
+  ] as const) {
+    if (typeof payout[field] !== 'string' || payout[field].length > 24) return false
+  }
+  if (!Array.isArray(master.kpis) || master.kpis.length > MAX_KPIS) return false
+  const kpiIds = new Set<string>()
+  for (const entry of master.kpis) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const kpi = entry as Partial<MasterKpi>
+    if (typeof kpi.id !== 'string' || kpi.id.length < 1 || kpi.id.length > 80) return false
+    if (kpiIds.has(kpi.id)) return false
+    kpiIds.add(kpi.id)
+    if (typeof kpi.name !== 'string' || kpi.name.length > 160) return false
+    if (typeof kpi.unit !== 'string' || kpi.unit.length > 48) return false
+    if (!KPI_KINDS.includes(kpi.kind as KpiKind)) return false
+    if (!KPI_DIRECTIONS.includes(kpi.direction as KpiDirection)) return false
+    if (!GATE_LEVELS.includes(kpi.gate as GateLevel)) return false
+    if (typeof kpi.gateMinPct !== 'string' || kpi.gateMinPct.length > 24) return false
+    for (const field of ['weight', 'target'] as const) {
+      if (typeof kpi[field] !== 'string' || (kpi[field] as string).length > 32) return false
+    }
+  }
+  if (!Array.isArray(data.sales) || data.sales.length > MAX_SALES) return false
+  const salesIds = new Set<string>()
+  for (const entry of data.sales) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
     const person = entry as Partial<SalesPerson>
     if (typeof person.id !== 'string' || person.id.length < 1 || person.id.length > 80) return false
     if (salesIds.has(person.id)) return false
     salesIds.add(person.id)
     if (typeof person.name !== 'string' || person.name.length > 160) return false
+    if (typeof person.code !== 'string' || person.code.length > 32) return false
+    if (typeof person.targetFactor !== 'string' || person.targetFactor.length > 24) return false
     if (!person.actuals || typeof person.actuals !== 'object' || Array.isArray(person.actuals)) return false
     const entries = Object.entries(person.actuals as Record<string, unknown>)
     if (entries.length > kpiIds.size) return false
@@ -880,6 +1589,16 @@ export function sanitizeDecimalInput(input: string): string {
 /** Izinkan hanya digit untuk input Rupiah. */
 export function sanitizeDigitsInput(input: string): string {
   return input.replace(/[^0-9]/g, '').slice(0, 15)
+}
+
+/** Input bilangan bulat (tipe jumlah): hanya digit. */
+export function sanitizeIntegerInput(input: string): string {
+  return sanitizeDigitsInput(input)
+}
+
+/** Sanitasi input menurut tipe KPI: jumlah hanya digit, tipe lain desimal. */
+export function sanitizeKindInput(input: string, kind: KpiKind): string {
+  return kind === 'count' ? sanitizeIntegerInput(input) : sanitizeDecimalInput(input)
 }
 
 /** Tampilkan string digit Rupiah dengan pemisah ribuan Indonesia. */

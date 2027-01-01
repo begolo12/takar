@@ -3,22 +3,18 @@ import { AlertCircle, ArrowRight, Check, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import {
+  GATE_LABELS,
+  KPI_DIRECTION_LABELS,
+  KPI_KIND_LABELS,
   MAX_KPIS,
+  MAX_WEIGHT_PER_KPI,
+  MIN_KPIS,
   effectiveCapMax,
   formatNumberId,
   formatRupiahInput,
@@ -26,7 +22,12 @@ import {
   parseNumber,
   sanitizeDecimalInput,
   sanitizeDigitsInput,
+  sanitizeKindInput,
+  type GateLevel,
+  type KpiDirection,
+  type KpiKind,
   type MasterValidation,
+  type PayoutPolicy,
   type WorkspaceMaster,
 } from '@/lib/kpi'
 import { SchemeNote } from './SchemeNote'
@@ -38,11 +39,26 @@ type MasterStepProps = {
   lastAddedKpiId: string | null
   onFocusHandled: () => void
   onChangeSetting: (field: 'period' | 'capMax' | 'baseBonus', value: string) => void
-  onUpdateKpi: (id: string, field: 'name' | 'unit' | 'weight' | 'target', value: string) => void
+  onChangePayout: (field: keyof PayoutPolicy, value: string) => void
+  onUpdateKpi: (
+    id: string,
+    field:
+      | 'name'
+      | 'unit'
+      | 'kind'
+      | 'direction'
+      | 'gate'
+      | 'gateMinPct'
+      | 'weight'
+      | 'target',
+    value: string,
+  ) => void
   onAddKpi: () => void
   onDeleteKpi: (id: string) => void
   onNext: () => void
 }
+
+const ERROR_CLASS = 'cell-input--invalid'
 
 export function MasterStep({
   master,
@@ -51,6 +67,7 @@ export function MasterStep({
   lastAddedKpiId,
   onFocusHandled,
   onChangeSetting,
+  onChangePayout,
   onUpdateKpi,
   onAddKpi,
   onDeleteKpi,
@@ -75,6 +92,38 @@ export function MasterStep({
   const weight = validation.weight
   const atKpiLimit = master.kpis.length >= MAX_KPIS
 
+  const payoutFields: Array<{
+    field: keyof PayoutPolicy
+    label: string
+    id: string
+    helper: string
+  }> = [
+    {
+      field: 'bonusThresholdPct',
+      label: 'Ambang benefit (%)',
+      id: 'payout-threshold',
+      helper: 'Skor minimum agar ada insentif (50–99%).',
+    },
+    {
+      field: 'maxMultiplierPct',
+      label: 'Multiplier maks. (%)',
+      id: 'payout-max-multiplier',
+      helper: 'Batas payout dari bonus dasar (100–200%).',
+    },
+    {
+      field: 'overTargetFactorPct',
+      label: 'Nilai poin > target (%)',
+      id: 'payout-over-target',
+      helper: 'Poin di atas 100 hanya bernilai sebagian.',
+    },
+    {
+      field: 'requiredGateCapPct',
+      label: 'Cap gate wajib (%)',
+      id: 'payout-required-cap',
+      helper: 'Multiplier maksimum bila gate wajib gagal.',
+    },
+  ]
+
   return (
     <section className="step-panel" aria-labelledby="master-heading">
       <header className="step-head">
@@ -84,8 +133,8 @@ export function MasterStep({
             Master Data
           </h2>
           <p className="step-desc">
-            Atur periode, target bonus, dan indikator KPI sekali saja. Semua sales memakai acuan
-            yang sama.
+            Atur periode, kebijakan benefit &amp; punishment, dan indikator KPI sekali saja. Semua
+            sales memakai acuan yang sama.
           </p>
         </div>
         <Button
@@ -95,7 +144,7 @@ export function MasterStep({
           title={
             validation.valid
               ? undefined
-              : 'Lengkapi aturan master (periode, bonus, nama/satuan, bobot 100%, target) sebelum lanjut'
+              : 'Lengkapi aturan master (periode, bonus, kebijakan, tipe/arah/gate, bobot 100%, target) sebelum lanjut'
           }
           className="primary-btn"
         >
@@ -119,7 +168,7 @@ export function MasterStep({
                 </li>
               ))}
               {validation.issues.length > 4 ? (
-                <li>Dan {validation.issues.length - 4} aturan lain — lihat tanda pada baris.</li>
+                <li>Dan {validation.issues.length - 4} aturan lain — lihat tanda pada kartu.</li>
               ) : null}
             </ul>
           </div>
@@ -163,7 +212,7 @@ export function MasterStep({
 
               <div className="setting-field">
                 <label htmlFor="master-cap" className="field-label">
-                  Batas maks. skor
+                  Batas maks. capaian
                 </label>
                 <div className="relative">
                   <Input
@@ -238,6 +287,58 @@ export function MasterStep({
             </div>
           </section>
 
+          <section className="card settings-card" aria-labelledby="payout-heading">
+            <div className="card-head">
+              <div>
+                <h3 id="payout-heading" className="card-title">
+                  Kebijakan benefit &amp; punishment
+                </h3>
+                <p className="card-sub">
+                  Ambang, batas payout, nilai lebih target, dan hukuman gate wajib.
+                </p>
+              </div>
+            </div>
+            <div className="settings-grid settings-grid--payout">
+              {payoutFields.map((item) => (
+                <div className="setting-field" key={item.field}>
+                  <label htmlFor={item.id} className="field-label">
+                    {item.label}
+                  </label>
+                  <div className="relative">
+                    <Input
+                      id={item.id}
+                      value={master.payout[item.field]}
+                      onChange={(event) =>
+                        onChangePayout(item.field, sanitizeDecimalInput(event.target.value))
+                      }
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="0"
+                      aria-invalid={!validation.payoutValid || undefined}
+                      aria-describedby={`${item.id}-helper`}
+                      className={cn(
+                        'setting-input setting-input--cap tnum',
+                        !validation.payoutValid && 'setting-input--error',
+                      )}
+                    />
+                    <span className="setting-suffix" aria-hidden="true">
+                      %
+                    </span>
+                  </div>
+                  <p
+                    id={`${item.id}-helper`}
+                    className={cn(
+                      'field-helper',
+                      !validation.payoutValid && 'field-helper--error',
+                    )}
+                  >
+                    {!validation.payoutValid ? 'Nilai kebijakan di luar rentang.' : item.helper}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <section className="card kpi-master-card" aria-labelledby="master-kpi-heading">
             <div className="card-head">
               <div>
@@ -245,8 +346,8 @@ export function MasterStep({
                   Indikator KPI master
                 </h3>
                 <p className="card-sub">
-                  Nama, satuan, bobot, dan target berlaku untuk semua sales. Realisasi diisi di
-                  langkah 2.
+                  Minimal {MIN_KPIS} indikator, bobot tiap indikator maksimal {MAX_WEIGHT_PER_KPI}%.
+                  Tipe, arah, dan gate menentukan cara benefit &amp; punishment dihitung.
                 </p>
               </div>
               <Button
@@ -280,125 +381,53 @@ export function MasterStep({
                 </Button>
               </div>
             ) : (
-              <Table containerClassName="ledger-wrap" className="master-table">
-                <TableHeader>
-                  <TableRow className="table-head-row">
-                    <TableHead className="col-name">Indikator</TableHead>
-                    <TableHead className="col-unit">Satuan</TableHead>
-                    <TableHead className="col-num">Bobot %</TableHead>
-                    <TableHead className="col-num">Target</TableHead>
-                    <TableHead className="col-action">
-                      <span className="sr-only">Aksi</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                <div className="kpi-editor-list">
                   {master.kpis.map((kpi, index) => {
                     const label = kpi.name.trim() || `indikator baris ${index + 1}`
                     const issues = validation.rows[kpi.id]
                     const nameError = issues?.name
+                    const ids = {
+                      name: `master-kpi-name-${index}`,
+                      unit: `master-kpi-unit-${index}`,
+                      kind: `master-kpi-kind-${index}`,
+                      direction: `master-kpi-direction-${index}`,
+                      gate: `master-kpi-gate-${index}`,
+                      gateMin: `master-kpi-gate-min-${index}`,
+                      weight: `master-kpi-weight-${index}`,
+                      target: `master-kpi-target-${index}`,
+                    }
                     return (
-                      <TableRow key={kpi.id} className="ledger-row master-row">
-                        <TableCell className="cell-name" data-label="Indikator">
-                          <Input
-                            value={kpi.name}
-                            onChange={(event) => onUpdateKpi(kpi.id, 'name', event.target.value)}
-                            placeholder="Nama indikator"
-                            aria-label={`Nama ${label}`}
-                            maxLength={80}
-                            autoComplete="off"
-                            data-master-kpi-id={kpi.id}
-                            aria-invalid={nameError ? true : undefined}
-                            aria-describedby={
-                              nameError ? `master-kpi-name-err-${index}` : undefined
-                            }
-                            className={cn(
-                              'cell-input cell-input--name',
-                              nameError && 'cell-input--invalid',
-                            )}
-                          />
-                          {nameError ? (
-                            <p
-                              id={`master-kpi-name-err-${index}`}
-                              className="cell-error"
-                            >
-                              {nameError === 'missing'
-                                ? 'Nama indikator wajib diisi.'
-                                : 'Nama indikator ganda.'}
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="cell-unit" data-label="Satuan">
-                          <Input
-                            value={kpi.unit}
-                            onChange={(event) => onUpdateKpi(kpi.id, 'unit', event.target.value)}
-                            placeholder="Satuan"
-                            aria-label={`Satuan ${label}`}
-                            maxLength={24}
-                            autoComplete="off"
-                            aria-invalid={issues?.unit ? true : undefined}
-                            aria-describedby={
-                              issues?.unit ? `master-kpi-unit-err-${index}` : undefined
-                            }
-                            className={cn('cell-input', issues?.unit && 'cell-input--invalid')}
-                          />
-                          {issues?.unit ? (
-                            <p id={`master-kpi-unit-err-${index}`} className="cell-error">
-                              Satuan wajib diisi.
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="cell-num" data-label="Bobot (%)">
-                          <Input
-                            value={kpi.weight}
-                            onChange={(event) =>
-                              onUpdateKpi(kpi.id, 'weight', sanitizeDecimalInput(event.target.value))
-                            }
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="0"
-                            aria-label={`Bobot ${label}`}
-                            aria-invalid={issues?.weight ? true : undefined}
-                            aria-describedby={
-                              issues?.weight ? `master-kpi-weight-err-${index}` : undefined
-                            }
-                            className={cn(
-                              'cell-input tnum text-right',
-                              issues?.weight && 'cell-input--invalid',
-                            )}
-                          />
-                          {issues?.weight ? (
-                            <p id={`master-kpi-weight-err-${index}`} className="cell-error">
-                              Bobot harus &gt; 0.
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="cell-num" data-label="Target">
-                          <Input
-                            value={kpi.target}
-                            onChange={(event) =>
-                              onUpdateKpi(kpi.id, 'target', sanitizeDecimalInput(event.target.value))
-                            }
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="0"
-                            aria-label={`Target ${label}`}
-                            aria-invalid={issues?.target ? true : undefined}
-                            aria-describedby={
-                              issues?.target ? `master-kpi-target-err-${index}` : undefined
-                            }
-                            className={cn(
-                              'cell-input tnum text-right',
-                              issues?.target && 'cell-input--invalid',
-                            )}
-                          />
-                          {issues?.target ? (
-                            <p id={`master-kpi-target-err-${index}`} className="cell-error">
-                              Target harus &gt; 0.
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="cell-action">
+                      <article key={kpi.id} className="kpi-editor-card master-row">
+                        <div className="kpi-editor-head">
+                          <div className="editor-field editor-field--name">
+                            <label htmlFor={ids.name} className="field-label">
+                              Indikator
+                            </label>
+                            <Input
+                              id={ids.name}
+                              value={kpi.name}
+                              onChange={(event) => onUpdateKpi(kpi.id, 'name', event.target.value)}
+                              placeholder="Nama indikator"
+                              aria-label={`Nama ${label}`}
+                              maxLength={80}
+                              autoComplete="off"
+                              data-master-kpi-id={kpi.id}
+                              aria-invalid={nameError ? true : undefined}
+                              aria-describedby={nameError ? `${ids.name}-err` : undefined}
+                              className={cn(
+                                'cell-input cell-input--name',
+                                nameError && ERROR_CLASS,
+                              )}
+                            />
+                            {nameError ? (
+                              <p id={`${ids.name}-err`} className="cell-error">
+                                {nameError === 'missing'
+                                  ? 'Nama indikator wajib diisi.'
+                                  : 'Nama indikator ganda.'}
+                              </p>
+                            ) : null}
+                          </div>
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <button
@@ -414,51 +443,283 @@ export function MasterStep({
                               Hapus indikator
                             </TooltipContent>
                           </Tooltip>
-                        </TableCell>
-                      </TableRow>
+                        </div>
+
+                        <div className="kpi-editor-grid">
+                          <div className="editor-field">
+                            <label htmlFor={ids.unit} className="field-label">
+                              Satuan
+                            </label>
+                            <Input
+                              id={ids.unit}
+                              value={kpi.unit}
+                              onChange={(event) =>
+                                onUpdateKpi(kpi.id, 'unit', event.target.value)
+                              }
+                              placeholder="Satuan"
+                              aria-label={`Satuan ${label}`}
+                              maxLength={24}
+                              autoComplete="off"
+                              aria-invalid={issues?.unit ? true : undefined}
+                              aria-describedby={issues?.unit ? `${ids.unit}-err` : undefined}
+                              className={cn('cell-input', issues?.unit && ERROR_CLASS)}
+                            />
+                            {issues?.unit ? (
+                              <p id={`${ids.unit}-err`} className="cell-error">
+                                Satuan wajib diisi.
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.kind} className="field-label">
+                              Tipe
+                            </label>
+                            <select
+                              id={ids.kind}
+                              value={kpi.kind}
+                              onChange={(event) =>
+                                onUpdateKpi(kpi.id, 'kind', event.target.value as KpiKind)
+                              }
+                              aria-label={`Tipe ${label}`}
+                              aria-invalid={issues?.kind ? true : undefined}
+                              aria-describedby={issues?.kind ? `${ids.kind}-err` : undefined}
+                              className={cn('cell-input editor-select', issues?.kind && ERROR_CLASS)}
+                            >
+                              {(Object.keys(KPI_KIND_LABELS) as KpiKind[]).map((kind) => (
+                                <option key={kind} value={kind}>
+                                  {KPI_KIND_LABELS[kind]}
+                                </option>
+                              ))}
+                            </select>
+                            {issues?.kind ? (
+                              <p id={`${ids.kind}-err`} className="cell-error">
+                                Tipe wajib dipilih.
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.direction} className="field-label">
+                              Arah penilaian
+                            </label>
+                            <select
+                              id={ids.direction}
+                              value={kpi.direction}
+                              onChange={(event) =>
+                                onUpdateKpi(
+                                  kpi.id,
+                                  'direction',
+                                  event.target.value as KpiDirection,
+                                )
+                              }
+                              aria-label={`Arah ${label}`}
+                              aria-invalid={issues?.direction ? true : undefined}
+                              aria-describedby={
+                                issues?.direction ? `${ids.direction}-err` : undefined
+                              }
+                              className={cn(
+                                'cell-input editor-select',
+                                issues?.direction && ERROR_CLASS,
+                              )}
+                            >
+                              {(Object.keys(KPI_DIRECTION_LABELS) as KpiDirection[]).map(
+                                (direction) => (
+                                  <option key={direction} value={direction}>
+                                    {KPI_DIRECTION_LABELS[direction]}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                            {issues?.direction ? (
+                              <p id={`${ids.direction}-err`} className="cell-error">
+                                Arah wajib dipilih.
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.gate} className="field-label">
+                              Gate
+                            </label>
+                            <select
+                              id={ids.gate}
+                              value={kpi.gate}
+                              onChange={(event) =>
+                                onUpdateKpi(kpi.id, 'gate', event.target.value as GateLevel)
+                              }
+                              aria-label={`Gate ${label}`}
+                              aria-invalid={issues?.gate ? true : undefined}
+                              aria-describedby={issues?.gate ? `${ids.gate}-err` : undefined}
+                              className={cn('cell-input editor-select', issues?.gate && ERROR_CLASS)}
+                            >
+                              {(Object.keys(GATE_LABELS) as GateLevel[]).map((gate) => (
+                                <option key={gate} value={gate}>
+                                  {GATE_LABELS[gate]}
+                                </option>
+                              ))}
+                            </select>
+                            {issues?.gate ? (
+                              <p id={`${ids.gate}-err`} className="cell-error">
+                                Gate wajib dipilih.
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.weight} className="field-label">
+                              Bobot (%)
+                            </label>
+                            <Input
+                              id={ids.weight}
+                              value={kpi.weight}
+                              onChange={(event) =>
+                                onUpdateKpi(
+                                  kpi.id,
+                                  'weight',
+                                  sanitizeDecimalInput(event.target.value),
+                                )
+                              }
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="0"
+                              aria-label={`Bobot ${label}`}
+                              aria-invalid={
+                                issues?.weight || issues?.weightTooHigh ? true : undefined
+                              }
+                              aria-describedby={
+                                issues?.weight || issues?.weightTooHigh
+                                  ? `${ids.weight}-err`
+                                  : undefined
+                              }
+                              className={cn(
+                                'cell-input tnum',
+                                (issues?.weight || issues?.weightTooHigh) && ERROR_CLASS,
+                              )}
+                            />
+                            {issues?.weight ? (
+                              <p id={`${ids.weight}-err`} className="cell-error">
+                                Bobot harus &gt; 0.
+                              </p>
+                            ) : issues?.weightTooHigh ? (
+                              <p id={`${ids.weight}-err`} className="cell-error">
+                                Bobot maksimal {MAX_WEIGHT_PER_KPI}%.
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.target} className="field-label">
+                              Target
+                            </label>
+                            <Input
+                              id={ids.target}
+                              value={kpi.target}
+                              onChange={(event) =>
+                                onUpdateKpi(
+                                  kpi.id,
+                                  'target',
+                                  sanitizeKindInput(event.target.value, kpi.kind),
+                                )
+                              }
+                              inputMode={kpi.kind === 'count' ? 'numeric' : 'decimal'}
+                              autoComplete="off"
+                              placeholder="0"
+                              aria-label={`Target ${label}`}
+                              aria-invalid={issues?.target ? true : undefined}
+                              aria-describedby={issues?.target ? `${ids.target}-err` : undefined}
+                              className={cn(
+                                'cell-input tnum',
+                                issues?.target && ERROR_CLASS,
+                              )}
+                            />
+                            {issues?.target ? (
+                              <p id={`${ids.target}-err`} className="cell-error">
+                                {kpi.kind === 'percent'
+                                  ? 'Target persen 1–100%.'
+                                  : kpi.kind === 'count'
+                                    ? 'Target harus bilangan bulat > 0.'
+                                    : 'Target harus > 0.'}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.gateMin} className="field-label">
+                              Batas gate (% capaian)
+                            </label>
+                            <Input
+                              id={ids.gateMin}
+                              value={kpi.gateMinPct}
+                              disabled={kpi.gate === 'none'}
+                              onChange={(event) =>
+                                onUpdateKpi(
+                                  kpi.id,
+                                  'gateMinPct',
+                                  sanitizeDecimalInput(event.target.value),
+                                )
+                              }
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder={kpi.gate === 'none' ? '—' : '70'}
+                              aria-label={`Batas gate ${label}`}
+                              aria-invalid={issues?.gateMin ? true : undefined}
+                              aria-describedby={
+                                issues?.gateMin ? `${ids.gateMin}-err` : undefined
+                              }
+                              className={cn(
+                                'cell-input tnum',
+                                issues?.gateMin && ERROR_CLASS,
+                              )}
+                            />
+                            {issues?.gateMin ? (
+                              <p id={`${ids.gateMin}-err`} className="cell-error">
+                                Batas gate harus 1–100%.
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </article>
                     )
                   })}
-                </TableBody>
-                <TableFooter className="table-foot">
-                  <TableRow className="table-foot-row">
-                    <TableCell colSpan={2} className="foot-label">
-                      <strong>Total bobot</strong>
-                      {weight.weightValid ? (
-                        <span className="foot-state foot-state--ok">
-                          <Check className="size-3.5" strokeWidth={2.4} aria-hidden="true" />
-                          Valid (100%)
-                        </span>
-                      ) : (
-                        <span className="foot-state foot-state--bad">
-                          <AlertCircle className="size-3.5" aria-hidden="true" />
-                          Harus 100% · selisih {formatWeightDelta(weight.weightDelta)}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="cell-num foot-total tnum">
-                      {formatNumberId(weight.totalWeight)}%
-                    </TableCell>
-                    <TableCell colSpan={2} />
-                  </TableRow>
-                </TableFooter>
-              </Table>
+                </div>
+
+                <div className="kpi-editor-foot">
+                  <span>
+                    <strong>Total bobot</strong>
+                    {weight.weightValid ? (
+                      <span className="foot-state foot-state--ok">
+                        <Check className="size-3.5" strokeWidth={2.4} aria-hidden="true" />
+                        Valid (100%)
+                      </span>
+                    ) : (
+                      <span className="foot-state foot-state--bad">
+                        <AlertCircle className="size-3.5" aria-hidden="true" />
+                        Harus 100% · selisih {formatWeightDelta(weight.weightDelta)}
+                      </span>
+                    )}
+                  </span>
+                  <strong className="tnum">{formatNumberId(weight.totalWeight)}%</strong>
+                </div>
+              </>
             )}
           </section>
         </div>
 
         <aside className="master-side">
-          <SchemeNote />
+          <SchemeNote payout={master.payout} />
           <div className="card flow-note">
             <p className="flow-note__text">
               {validation.valid ? (
                 <>
-                  <strong>{salesCount} sales</strong> memakai master ini. Aturan master sudah
-                  valid; lanjut isi realisasi tiap sales.
+                  <strong>{salesCount} sales</strong> memakai master ini. Master sudah valid;
+                  lanjut isi realisasi tiap sales.
                 </>
               ) : (
                 <>
-                  <strong>Master belum valid.</strong> Periode, bonus, nama/satuan, bobot 100%,
-                  dan target harus memenuhi aturan sebelum hasil bisa difinalkan.
+                  <strong>Master belum valid.</strong> Periode, bonus, kebijakan payout,
+                  tipe/arah/gate, bobot 100%, dan target harus memenuhi aturan sebelum hasil bisa
+                  difinalkan.
                 </>
               )}
             </p>

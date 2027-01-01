@@ -2,6 +2,9 @@ import {
   isValidLegacySheet,
   isValidWorkspace,
   migrateLegacySheet,
+  migrateWorkspaceV2,
+  isValidWorkspaceV2,
+  normalizeWorkspacePayload,
   type Workspace,
 } from './kpi.ts'
 
@@ -56,8 +59,12 @@ export async function fetchCloudSheet(id: string): Promise<FetchCloudResult> {
     let workspace: Workspace | null = null
     if (isValidWorkspace(body.workspace)) {
       workspace = body.workspace
-    } else if (isValidLegacySheet(body.sheet)) {
-      workspace = migrateLegacySheet(body.sheet)
+    } else if (isValidWorkspaceV2(body.workspace)) {
+      workspace = migrateWorkspaceV2(body.workspace)
+    } else if (isValidLegacySheet(body.sheet) || isValidLegacySheet(body.workspace)) {
+      workspace = migrateLegacySheet(body.sheet ?? body.workspace)
+    } else if (body.workspace !== undefined) {
+      workspace = normalizeWorkspacePayload(body.workspace)
     }
     if (!workspace) return { status: 'unavailable' }
     return {

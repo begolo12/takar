@@ -15,6 +15,8 @@ export type SummaryTarget = {
   personName: string
   period: string
   kpiNames: string[]
+  personCode?: string
+  targetFactor?: string
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -45,11 +47,15 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 
 export function buildSummaryNarrative(target: SummaryTarget, computed: SheetComputation): string {
   const person = target.personName.trim() || 'Sales tanpa nama'
+  const code = target.personCode?.trim()
+  const personLabel = code ? `${person} (${code})` : person
   const period = target.period.trim() || 'periode ini'
+  const factor = target.targetFactor?.trim()
+  const factorLine = factor && factor !== '1' ? ` Faktor target sales ${factor}.` : ''
   const opening =
     target.kpiNames.length === 0
-      ? `Belum ada indikator yang diisi untuk ${person} (${period}).`
-      : `Evaluasi ${person} untuk ${period} mencatat skor akhir KPI ${formatPercent(computed.finalScore, 1)} dengan status ${computed.statusLabel} dan estimasi insentif ${formatRupiah(computed.bonusAmount)} dari target bonus ${formatRupiah(computed.baseBonus)}.`
+      ? `Belum ada indikator yang diisi untuk ${personLabel} (${period}).`
+      : `Evaluasi ${personLabel} untuk ${period} mencatat skor final KPI ${formatPercent(computed.finalScore, 1)} dengan status ${computed.statusLabel} dan insentif final ${formatRupiah(computed.bonusAmount)} dari target bonus ${formatRupiah(computed.baseBonus)}.${factorLine}`
   const weightLine = computed.weightValid
     ? `Total bobot indikator ${formatNumberId(computed.totalWeight)}% dan sudah valid.`
     : `Total bobot indikator saat ini ${formatNumberId(computed.totalWeight)}% (selisih ${formatWeightDelta(computed.weightDelta)}) — perbaiki bobot master ke 100% sebelum ringkasan difinalkan.`
@@ -63,8 +69,18 @@ export function buildSummaryNarrative(target: SummaryTarget, computed: SheetComp
             ? `Masih ada ${missingCount} realisasi yang belum diisi`
             : 'Ada realisasi yang tidak valid'
         }${invalidCount > 0 && missingCount > 0 ? ` dan ${invalidCount} nilai tidak valid` : ''} — hasil belum final sampai seluruh realisasi sales dilengkapi.`
+  const gateLine =
+    computed.dataComplete && computed.punishmentReasons.length > 0
+      ? ` Punishment: ${computed.punishmentReasons.join(' ')}`
+      : ''
+  const gapLine =
+    computed.dataComplete && computed.pointsToBonus > 0
+      ? ` Kurang ${formatNumberId(computed.pointsToBonus, 2)} poin menuju ambang benefit.`
+      : computed.dataComplete && computed.pointsToOptimal > 0 && computed.gateFailedCriticalIds.length === 0
+        ? ` Kurang ${formatNumberId(computed.pointsToOptimal, 2)} poin menuju skor optimal.`
+        : ''
   const isDraft = !computed.weightValid || !computed.dataComplete
-  return `${isDraft ? 'DRAFT: ' : ''}${opening} ${weightLine}${dataLine}`
+  return `${isDraft ? 'DRAFT: ' : ''}${opening} ${weightLine}${dataLine}${gateLine}${gapLine}`
 }
 
 export function buildSummaryFacts(target: SummaryTarget, computed: SheetComputation): SummaryFact[] {
@@ -91,6 +107,42 @@ export function buildSummaryFacts(target: SummaryTarget, computed: SheetComputat
     facts.push({
       label: 'Capaian terendah',
       value: `${lowest.name} · ${formatPercent(lowest.row.rawPct, 1)}`,
+    })
+  }
+
+  const gateFailed = computed.rows.filter(
+    (row) => row.gateStatus === 'fail-critical' || row.gateStatus === 'fail-required',
+  )
+  if (gateFailed.length > 0) {
+    facts.push({
+      label: gateFailed.some((row) => row.gateStatus === 'fail-critical')
+        ? 'Punishment gate kritis'
+        : 'Punishment gate wajib',
+      value: gateFailed
+        .map((row) => {
+          const name = target.kpiNames[computed.rows.findIndex((item) => item.id === row.id)]?.trim() || 'Tanpa nama'
+          return `${name} · ${formatPercent(row.rawPct, 1)}`
+        })
+        .join('; '),
+    })
+  }
+
+  if (computed.dataComplete && computed.pointsToBonus > 0) {
+    facts.push({
+      label: 'Kurang menuju benefit',
+      value: `${formatNumberId(computed.pointsToBonus, 2)} poin lagi`,
+    })
+  } else if (computed.dataComplete && computed.pointsToOptimal > 0) {
+    facts.push({
+      label: 'Kurang menuju optimal',
+      value: `${formatNumberId(computed.pointsToOptimal, 2)} poin lagi`,
+    })
+  }
+
+  if (computed.withheldAmount > 0) {
+    facts.push({
+      label: 'Bagian ditahan gate/cap',
+      value: formatRupiah(computed.withheldAmount),
     })
   }
 

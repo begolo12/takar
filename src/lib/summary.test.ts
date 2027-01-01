@@ -22,9 +22,9 @@ test('narasi ringkasan memuat nama, periode, skor, status, dan insentif sales', 
   const narrative = buildSummaryNarrative(target, computed)
   assert.match(narrative, /Andi Pratama/)
   assert.match(narrative, /Q1 2027/)
-  assert.match(narrative, /93,9%/)
+  assert.match(narrative, /93,3%/)
   assert.match(narrative, /Memenuhi Sebagian/)
-  assert.match(narrative, /Rp 4\.693\.333/)
+  assert.match(narrative, /Rp 4\.664\.583/)
   assert.match(narrative, /Rp 5\.000\.000/)
   assert.match(narrative, /bobot indikator 100% dan sudah valid/)
 })
@@ -57,11 +57,12 @@ test('fakta ringkasan menyebut kontribusi skor terbesar dan capaian terendah', (
   const { target, computed } = defaultComputed(0)
   const facts = buildSummaryFacts(target, computed)
   const labels = facts.map((fact) => fact.label)
-  assert.deepEqual(labels, ['Kontribusi skor terbesar', 'Capaian terendah'])
+  assert.deepEqual(labels, ['Kontribusi skor terbesar', 'Capaian terendah', 'Kurang menuju optimal'])
 
   const strongest = facts[0].value
   assert.match(strongest, /Revenue \/ Omzet Penjualan/)
   assert.match(strongest, /36,80 poin/)
+  assert.match(facts[2].value, /6,71 poin lagi/)
 
   const lowest = facts[1].value
   assert.match(lowest, /Akuisisi Klien Baru \(PO Baru\)/)

@@ -3,7 +3,10 @@ import { neon } from '@neondatabase/serverless'
 import {
   isValidLegacySheet,
   isValidWorkspace,
+  isValidWorkspaceV2,
   migrateLegacySheet,
+  migrateWorkspaceV2,
+  validateWorkspace,
   MAX_KPIS,
   MAX_SALES,
   type Workspace,
@@ -18,8 +21,18 @@ function normalizeId(raw: unknown): string {
 
 function readWorkspace(payload: unknown): Workspace | null {
   if (isValidWorkspace(payload)) return payload
+  if (isValidWorkspaceV2(payload)) return migrateWorkspaceV2(payload)
   if (isValidLegacySheet(payload)) return migrateLegacySheet(payload)
   return null
+}
+
+function validationSummary(workspace: Workspace) {
+  const validation = validateWorkspace(workspace)
+  return {
+    valid: validation.valid,
+    issueCount: validation.issues.length,
+    issueCodes: [...new Set(validation.issues.map((issue) => issue.code))],
+  }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -54,6 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         id,
         workspace,
         updatedAt: new Date(row.updated_at).toISOString(),
+        validation: validationSummary(workspace),
       })
     } catch (error) {
       console.error('sheet GET failed:', error instanceof Error ? error.message : error)
@@ -98,7 +112,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()
         RETURNING updated_at
       `
-      res.status(200).json({ id, updatedAt: new Date(rows[0].updated_at).toISOString() })
+      res.status(200).json({
+        id,
+        updatedAt: new Date(rows[0].updated_at).toISOString(),
+        validation: validationSummary(incoming),
+      })
     } catch (error) {
       console.error('sheet PUT failed:', error instanceof Error ? error.message : error)
       res.status(500).json({ error: 'database_error' })

@@ -75,9 +75,16 @@ export function PeopleList({
             } else if (rule && !rule.valid) {
               if (rule.nameIssue === 'missing') subText = 'Nama sales wajib diisi'
               else if (rule.nameIssue === 'duplicate') subText = 'Nama sales ganda'
+              else if (rule.codeIssue === 'missing') subText = 'Kode sales wajib diisi'
+              else if (rule.codeIssue === 'duplicate') subText = 'Kode sales ganda'
+              else if (!rule.factorValid) subText = 'Faktor target tidak valid'
               else if (rule.missingKpiIds.length > 0) {
                 subText = `${rule.missingKpiIds.length} realisasi belum diisi`
               } else subText = 'Realisasi tidak valid'
+            } else if (computed?.gateFailedCriticalIds.length) {
+              subText = 'Gate kritis gagal · insentif ditahan'
+            } else if (computed?.gateFailedRequiredIds.length) {
+              subText = 'Gate wajib gagal · insentif dibatasi'
             } else {
               subText = `${computed ? formatPercent(computed.finalScore, 1) : '0%'} · ${
                 computed ? formatRupiah(computed.bonusAmount) : 'Rp 0'
@@ -95,7 +102,9 @@ export function PeopleList({
                     {initialOf(person.name)}
                   </span>
                   <span className="person-info">
-                    <span className="person-name">{person.name.trim() || 'Sales tanpa nama'}</span>
+                    <span className="person-name" title={person.code || undefined}>
+                      {person.name.trim() || 'Sales tanpa nama'}
+                    </span>
                     <span className="person-sub tnum">
                       <span
                         className={`status-dot status-dot--${finalValid ? status : 'draft'}`}
