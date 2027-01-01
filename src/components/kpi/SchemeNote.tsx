@@ -36,7 +36,7 @@ export function SchemeNote({ className, payout, roleWeights }: SchemeNoteProps) 
       key: 'partial',
       range: `${formatNumberId(policy.bonusThresholdPct)}% – <100%`,
       label: 'Memenuhi Sebagian',
-      detail: 'Insentif proporsional; dibatasi bila gate wajib gagal.',
+      detail: `Insentif menanjak kontinu dari lantai ${formatNumberId(policy.benefitFloorPct)}% menuju 100% (tanpa loncatan bila lantai 0%).`,
     },
     {
       key: 'optimal',
@@ -46,9 +46,9 @@ export function SchemeNote({ className, payout, roleWeights }: SchemeNoteProps) 
     },
     {
       key: 'gated',
-      range: 'Gate kritis',
+      range: 'Gate gagal berat',
       label: 'Dibatasi Gate',
-      detail: 'Insentif ditahan penuh sampai gate kritis lulus.',
+      detail: 'Insentif ditahan penuh bila kegagalan gate melewati tier terendah.',
     },
   ]
   return (
@@ -78,9 +78,21 @@ export function SchemeNote({ className, payout, roleWeights }: SchemeNoteProps) 
             Poin di atas target hanya bernilai {formatNumberId(policy.overTargetFactorPct)}%.
           </li>
           <li>
-            Gate wajib gagal membatasi multiplier {formatNumberId(policy.requiredGateCapPct)}%;
-            gate kritis gagal menahan insentif penuh.
+            Gate dihukum berjenjang sesuai tingkat kegagalan: wajib gagal tipis dibatasi{' '}
+            {formatNumberId(policy.requiredGateCapPct)}%, makin jauh makin kecil; kritis gagal tipis
+            dibatasi 10%, gagal berat ditahan penuh.
           </li>
+          <li>
+            Benefit menanjak kontinu dari ambang {formatNumberId(policy.bonusThresholdPct)}%
+            (lantai {formatNumberId(policy.benefitFloorPct)}%) menuju 100% pada skor 100 — tanpa
+            loncatan rupiah di titik ambang bila lantai 0%.
+          </li>
+          <li>
+            Manager {formatNumberId(policy.managerAccountabilityPct)}% dan SPV{' '}
+            {formatNumberId(policy.spvAccountabilityPct)}% dari multiplier berasal dari skor tim
+            bawahan.
+          </li>
+          <li>Faktor target hanya berlaku untuk KPI nominal/jumlah (prorata); persen selalu target master.</li>
           <li>
             Hierarki wajib Manager → SPV → Staff; kode sales unik; faktor target &gt; 0.
           </li>

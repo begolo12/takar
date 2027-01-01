@@ -2,9 +2,11 @@ import {
   isValidLegacySheet,
   isValidWorkspace,
   isValidWorkspaceV3,
+  isValidWorkspaceV4,
   migrateLegacySheet,
   migrateWorkspaceV2,
   migrateWorkspaceV3,
+  migrateWorkspaceV4,
   isValidWorkspaceV2,
   normalizeWorkspacePayload,
   type Workspace,
@@ -61,6 +63,8 @@ export async function fetchCloudSheet(id: string): Promise<FetchCloudResult> {
     let workspace: Workspace | null = null
     if (isValidWorkspace(body.workspace)) {
       workspace = body.workspace
+    } else if (isValidWorkspaceV4(body.workspace)) {
+      workspace = migrateWorkspaceV4(body.workspace)
     } else if (isValidWorkspaceV3(body.workspace)) {
       workspace = migrateWorkspaceV3(body.workspace)
     } else if (isValidWorkspaceV2(body.workspace)) {

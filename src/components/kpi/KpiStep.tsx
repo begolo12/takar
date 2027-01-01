@@ -62,7 +62,7 @@ export function KpiStep({
   const payout = normalizePayoutPolicy(master.payout)
   const roleWeights = normalizeRoleWeights(master.roleWeights)
   const managerRollups = buildManagerRollups(
-    { version: 4, master, sales },
+    { version: 5, master, sales, periodStatus: 'draft', auditLog: [], lockSnapshot: null },
     computedMap,
     validation,
   )

@@ -400,7 +400,7 @@ export function SalesStep({
                   </p>
                 ) : (
                   <p id="sales-factor-helper" className="field-helper">
-                    1 = target penuh; 0,5 = prorata setengah periode/wilayah.
+                    1 = target penuh; 0,5 = prorata setengah periode/wilayah. Hanya KPI nominal/jumlah yang dip prorata; persen tetap target master.
                   </p>
                 )}
               </div>

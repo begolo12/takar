@@ -24,7 +24,7 @@ test('narasi ringkasan memuat nama, periode, skor, status, dan insentif sales', 
   assert.match(narrative, /Q1 2027/)
   assert.match(narrative, /93,3%/)
   assert.match(narrative, /Memenuhi Sebagian/)
-  assert.match(narrative, /Rp 4\.664\.583/)
+  assert.match(narrative, /Rp 3\.249\.278/)
   assert.match(narrative, /Rp 5\.000\.000/)
   assert.match(narrative, /bobot indikator 100% dan sudah valid/)
 })

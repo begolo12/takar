@@ -2,6 +2,7 @@ import {
   GATE_LABELS,
   KPI_DIRECTION_LABELS,
   KPI_KIND_LABELS,
+  PERIOD_STATUS_LABELS,
   ROLE_LABELS,
   effectiveCapMax,
   formatNumberId,
@@ -58,14 +59,14 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
     {
       range: `${formatNumberId(payout.bonusThresholdPct)}% – <100%`,
       label: 'Memenuhi Sebagian',
-      detail: 'Proporsional; dibatasi gate wajib',
+      detail: 'Menanjak kontinu menuju 100%; dibatasi gate berjenjang',
     },
     {
       range: '≥ 100%',
       label: 'Optimal',
       detail: `Maks. ${formatNumberId(payout.maxMultiplierPct)}% bonus dasar`,
     },
-    { range: 'Gate kritis', label: 'Dibatasi Gate', detail: 'Insentif ditahan penuh' },
+    { range: 'Gate gagal berat', label: 'Dibatasi Gate', detail: 'Insentif ditahan penuh' },
   ]
 
   return (
@@ -82,6 +83,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
           <div>{master.period.trim() || '—'}</div>
           <div>{selected ? personName : 'Master Data'}</div>
           {hierarchyLabel ? <div>{hierarchyLabel}</div> : null}
+          <div>Status periode: {PERIOD_STATUS_LABELS[workspace.periodStatus]}</div>
           {!isFinal ? <div className="print-draft">DRAFT — BELUM FINAL</div> : null}
         </div>
       </header>
@@ -302,12 +304,17 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
         <p>
           Bobot total harus tepat 100%. Poin di atas target bernilai{' '}
           {formatNumberId(payout.overTargetFactorPct)}%; multiplier dibatasi{' '}
-          {formatNumberId(payout.maxMultiplierPct)}%. Gate wajib gagal membatasi multiplier{' '}
-          {formatNumberId(payout.requiredGateCapPct)}%, gate kritis gagal menahan insentif penuh.
+          {formatNumberId(payout.maxMultiplierPct)}%. Benefit menanjak kontinu dari ambang{' '}
+          {formatNumberId(payout.bonusThresholdPct)}% (lantai {formatNumberId(payout.benefitFloorPct)}
+          %) menuju 100% — tanpa loncatan bila lantai 0%. Gate dihukum berjenjang: wajib gagal tipis
+          dibatasi {formatNumberId(payout.requiredGateCapPct)}% lalu menurun, kritis gagal tipis
+          dibatasi 10% dan gagal berat ditahan penuh. Faktor target hanya untuk KPI nominal/jumlah.
           Hierarki Manager → SPV → Staff dengan bobot rekap Manager{' '}
           {formatNumberId(roleWeights.manager)}% &gt; SPV {formatNumberId(roleWeights.spv)}% &gt;
-          Staff {formatNumberId(roleWeights.staff)}%. Estimasi dibulatkan ke Rupiah terdekat dan
-          bersifat simulasi untuk rapat evaluasi.
+          Staff {formatNumberId(roleWeights.staff)}%; akuntabilitas Manager{' '}
+          {formatNumberId(payout.managerAccountabilityPct)}% / SPV{' '}
+          {formatNumberId(payout.spvAccountabilityPct)}% dari multiplier berasal dari skor tim
+          bawahan. Estimasi dibulatkan ke Rupiah terdekat dan bersifat simulasi untuk rapat evaluasi.
         </p>
       </section>
 

@@ -12,6 +12,27 @@ export type MasterKpi = {
   gateMinPct: string
   weight: string
   target: string
+  /** Target ikut dikali faktor target sales. Hanya untuk tipe absolut (nominal/jumlah). */
+  prorate: boolean
+}
+
+export type PeriodStatus = 'draft' | 'final' | 'locked'
+
+export type AuditEntry = {
+  at: string
+  actor: string
+  action: string
+  detail: string
+}
+
+/** Ringkasan keadaan workspace pada saat periode dikunci. */
+export type LockSnapshot = {
+  at: string
+  period: string
+  totalSales: number
+  finalSalesCount: number
+  weightedAverageScore: number
+  finalTotalBonus: number
 }
 
 export type SalesRole = 'manager' | 'spv' | 'staff'
@@ -38,6 +59,12 @@ export type PayoutPolicy = {
   maxMultiplierPct: string
   overTargetFactorPct: string
   requiredGateCapPct: string
+  /** Lantai multiplier pada ambang benefit (0 = kurva sepenuhnya kontinu). */
+  benefitFloorPct: string
+  /** Porsi multiplier Manager yang berasal dari skor tim bawahan (0–50%). */
+  managerAccountabilityPct: string
+  /** Porsi multiplier SPV yang berasal dari skor tim bawahan (0–50%). */
+  spvAccountabilityPct: string
 }
 
 export type WorkspaceMaster = {
@@ -50,9 +77,12 @@ export type WorkspaceMaster = {
 }
 
 export type Workspace = {
-  version: 4
+  version: 5
   master: WorkspaceMaster
   sales: SalesPerson[]
+  periodStatus: PeriodStatus
+  auditLog: AuditEntry[]
+  lockSnapshot: LockSnapshot | null
 }
 
 export type PerformanceStatus = 'optimal' | 'partial' | 'below' | 'gated'
@@ -65,9 +95,11 @@ export type KpiComputation = {
   gateMinPct: number | null
   gateStatus: 'pass' | 'fail-required' | 'fail-critical' | 'none' | 'missing' | 'invalid'
   weight: number
-  /** Target efektif sesudah faktor target sales; sama dengan masterTarget bila faktor 1. */
+  /** Target efektif sesudah faktor target sales; sama dengan masterTarget bila faktor 1 atau prorata nonaktif. */
   target: number
   masterTarget: number
+  /** Apakah faktor target sales diterapkan ke baris ini. */
+  prorate: boolean
   actual: number
   rawPct: number
   cappedPct: number
@@ -97,6 +129,14 @@ export type SheetComputation = {
   statusLabel: string
   /** Multiplier sesudah ambang, cap payout, dan punishment gate; inilah yang dibayar. */
   multiplier: number
+  /** Multiplier personal sebelum linkage hierarki (hasil kurva benefit + gate). */
+  personalMultiplier: number
+  /** Skor tertimbang bawahan final untuk komponen akuntabilitas; null bila tidak ada/tidak berlaku. */
+  teamScore: number | null
+  /** Multiplier dari kurva benefit atas teamScore (sebelum digabung). */
+  teamMultiplier: number | null
+  /** Bobot akuntabilitas peran ini dalam persen (Manager 30 / SPV 20 / Staff 0 secara default). */
+  accountabilityPct: number
   scoreMultiplier: number
   maxMultiplier: number
   gateCapMultiplier: number
@@ -178,6 +218,7 @@ export type RuleIssueCode =
   | 'kpi-weight-too-high'
   | 'kpi-weight-total'
   | 'kpi-target-invalid'
+  | 'kpi-prorate-invalid'
   | 'sales-empty'
   | 'sales-name-missing'
   | 'sales-name-duplicate'
@@ -208,6 +249,7 @@ export type KpiRuleIssues = {
   weight?: boolean
   weightTooHigh?: boolean
   target?: boolean
+  prorate?: boolean
 }
 
 export type MasterValidation = {
@@ -247,8 +289,9 @@ export type WorkspaceValidation = {
   issues: RuleIssue[]
 }
 
-export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v4'
+export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v5'
 export const LEGACY_STORAGE_KEYS = [
+  'kpi-sales-calculator.workspace.v4',
   'kpi-sales-calculator.workspace.v3',
   'kpi-sales-calculator.workspace.v2',
   'takar.workspace.v2',
@@ -283,6 +326,16 @@ export const DEFAULT_PAYOUT_POLICY: PayoutPolicy = {
   maxMultiplierPct: '120',
   overTargetFactorPct: '50',
   requiredGateCapPct: '50',
+  benefitFloorPct: '0',
+  managerAccountabilityPct: '30',
+  spvAccountabilityPct: '20',
+}
+
+export const MAX_AUDIT_ENTRIES = 100
+
+/** Prorata hanya masuk akal untuk target absolut (nominal/jumlah). */
+export function defaultProrateForKind(kind: KpiKind): boolean {
+  return kind === 'money' || kind === 'count'
 }
 
 export const KPI_KIND_LABELS: Record<KpiKind, string> = {
@@ -314,6 +367,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '70',
     weight: '40',
     target: '500',
+    prorate: true,
   },
   {
     id: 'kpi-gpm',
@@ -325,6 +379,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '80',
     weight: '15',
     target: '20',
+    prorate: false,
   },
   {
     id: 'kpi-akuisisi',
@@ -336,6 +391,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '50',
     weight: '15',
     target: '4',
+    prorate: true,
   },
   {
     id: 'kpi-collection',
@@ -347,6 +403,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '80',
     weight: '15',
     target: '90',
+    prorate: false,
   },
   {
     id: 'kpi-conversion',
@@ -358,6 +415,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '50',
     weight: '10',
     target: '25',
+    prorate: false,
   },
   {
     id: 'kpi-crm',
@@ -369,6 +427,7 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
     gateMinPct: '',
     weight: '5',
     target: '4',
+    prorate: true,
   },
 ]
 
@@ -432,7 +491,7 @@ export const STATUS_LABELS: Record<PerformanceStatus, string> = {
 
 export function createDefaultWorkspace(): Workspace {
   return {
-    version: 4,
+    version: 5,
     master: {
       period: 'Q1 2027',
       capMax: '120',
@@ -442,7 +501,16 @@ export function createDefaultWorkspace(): Workspace {
       kpis: DEFAULT_MASTER_KPIS.map((row) => ({ ...row })),
     },
     sales: DEFAULT_SALES.map((person) => ({ ...person, actuals: { ...person.actuals } })),
+    periodStatus: 'draft',
+    auditLog: [],
+    lockSnapshot: null,
   }
+}
+
+export const PERIOD_STATUS_LABELS: Record<PeriodStatus, string> = {
+  draft: 'Draft',
+  final: 'Final',
+  locked: 'Terkunci',
 }
 
 /** Parse angka dari string input; kosong / tidak valid dianggap 0. Menerima koma desimal. */
@@ -511,6 +579,9 @@ export type NormalizedPayout = {
   maxMultiplierPct: number
   overTargetFactorPct: number
   requiredGateCapPct: number
+  benefitFloorPct: number
+  managerAccountabilityPct: number
+  spvAccountabilityPct: number
 }
 
 /** Kebijakan payout efektif untuk komputasi; nilai master yang tidak valid kembali ke default (validasi tetap memblokir final). */
@@ -524,6 +595,9 @@ export function normalizePayoutPolicy(payout: Partial<PayoutPolicy> | undefined)
     maxMultiplierPct: pick(payout?.maxMultiplierPct, 120, 100, 200),
     overTargetFactorPct: pick(payout?.overTargetFactorPct, 50, 0, 100),
     requiredGateCapPct: pick(payout?.requiredGateCapPct, 50, 0, 100),
+    benefitFloorPct: pick(payout?.benefitFloorPct, 0, 0, 40),
+    managerAccountabilityPct: pick(payout?.managerAccountabilityPct, 30, 0, 50),
+    spvAccountabilityPct: pick(payout?.spvAccountabilityPct, 20, 0, 50),
   }
 }
 
@@ -609,6 +683,8 @@ type KpiInput = {
   gateMinPct?: string
   /** Faktor prorata target sales; 1 = target master penuh. */
   targetFactor?: string | number
+  /** Bila false, target selalu target master (KPI persen/desimal). Default true. */
+  prorate?: boolean
 }
 
 type ComputationMaster = Pick<WorkspaceMaster, 'capMax' | 'baseBonus'> & {
@@ -635,6 +711,57 @@ export function effectiveAchievementPct(cappedPct: number, overTargetFactorPct: 
   return 100 + ((cappedPct - 100) * overTargetFactorPct) / 100
 }
 
+/**
+ * Kurva benefit yang kontinu: di bawah ambang 0, lalu menanjak linear dari
+ * lantai benefit (default 0) menuju 100% pada skor 100, dan proporsional di atasnya.
+ * Dengan lantai 0 tidak ada loncatan rupiah di titik ambang berapa pun.
+ */
+export function benefitCurveMultiplier(score: number, payout: NormalizedPayout): number {
+  const threshold = payout.bonusThresholdPct
+  if (!Number.isFinite(score) || score <= threshold - SCORE_EPSILON) return 0
+  if (score >= 100) return score / 100
+  const span = 100 - threshold
+  if (span <= SCORE_EPSILON) return score / 100
+  const floor = payout.benefitFloorPct / 100
+  const progress = clamp((score - threshold) / span, 0, 1)
+  return floor + progress * (1 - floor)
+}
+
+/** Multiplier sesudah dibatasi cap payout maksimum. */
+export function benefitMultiplier(score: number, payout: NormalizedPayout): number {
+  return Math.min(benefitCurveMultiplier(score, payout), payout.maxMultiplierPct / 100)
+}
+
+/** Tingkat kegagalan gate: 1 = tepat di batas minimum, lebih kecil = lebih jauh gagal. */
+export function gateSeverity(row: KpiComputation): number | null {
+  if (row.gate === 'none' || row.gateStatus !== 'fail-required' && row.gateStatus !== 'fail-critical') return null
+  if (row.gateMinPct === null || row.gateMinPct <= 0) return null
+  if (!Number.isFinite(row.rawPct)) return null
+  return Math.max(0, row.rawPct / row.gateMinPct)
+}
+
+/**
+ * Cap multiplier berjenjang untuk satu gate yang gagal.
+ * Gate wajib: gagal tipis tetap 50% (atau cap wajib master bila lebih kecil), makin jauh makin kecil.
+ * Gate kritis: jauh lebih keras — gagal tipis pun hanya 10%, di bawah severity 0,75 nol.
+ */
+export function gateTierCap(gate: GateLevel, severity: number, requiredGateCapPct: number): number {
+  const sev = clamp(Number.isFinite(severity) ? severity : 0, 0, 1)
+  if (gate === 'critical') {
+    if (sev >= 0.9) return 0.1
+    if (sev >= 0.75) return 0.05
+    return 0
+  }
+  if (gate === 'required') {
+    const topCap = clamp(requiredGateCapPct / 100, 0, 1)
+    if (sev >= 0.9) return topCap
+    if (sev >= 0.75) return Math.min(0.35, topCap)
+    if (sev >= 0.5) return Math.min(0.15, topCap)
+    return 0
+  }
+  return 1
+}
+
 /** Hitung KPI v3 dari definisi master + realisasi. Fungsi murni tanpa DOM/localStorage. */
 export function computeKpis(master: ComputationMaster, items: KpiInput[]): SheetComputation {
   const capMax = effectiveCapMax(master.capMax)
@@ -655,7 +782,7 @@ export function computeKpis(master: ComputationMaster, items: KpiInput[]): Sheet
     const targetFactor = factorRaw > 0 ? factorRaw : 1
     const weight = Math.max(0, parseNumber(item.weight))
     const masterTarget = Math.max(0, parseNumber(item.target))
-    const target = masterTarget * targetFactor
+    const target = item.prorate === false ? masterTarget : masterTarget * targetFactor
     const rawActual = String(item.actual ?? '')
     const parsedActual = parseNumericField(rawActual)
     const actualMissing = rawActual.trim() === ''
@@ -703,6 +830,7 @@ export function computeKpis(master: ComputationMaster, items: KpiInput[]): Sheet
       weight,
       target,
       masterTarget,
+      prorate: item.prorate !== false,
       actual,
       rawPct,
       cappedPct,
@@ -732,27 +860,36 @@ export function computeKpis(master: ComputationMaster, items: KpiInput[]): Sheet
   const weightValid = Math.abs(weightDelta) < WEIGHT_TOLERANCE
 
   const maxMultiplier = payout.maxMultiplierPct / 100
-  const scoreMultiplier =
-    finalScore >= payout.bonusThresholdPct - SCORE_EPSILON ? finalScore / 100 : 0
+  const scoreMultiplier = benefitCurveMultiplier(finalScore, payout)
   const preliminaryMultiplier = Math.min(scoreMultiplier, maxMultiplier)
+
+  const failedGateRows = rows.filter(
+    (row) => row.gateStatus === 'fail-critical' || row.gateStatus === 'fail-required',
+  )
+  const tierCapFor = (row: KpiComputation): number => {
+    const severity = gateSeverity(row) ?? 0
+    return gateTierCap(row.gate, severity, payout.requiredGateCapPct)
+  }
   const gateCapMultiplier =
-    gateFailedCriticalIds.length > 0
-      ? 0
-      : gateFailedRequiredIds.length > 0
-        ? payout.requiredGateCapPct / 100
-        : maxMultiplier
+    failedGateRows.length > 0
+      ? Math.min(...failedGateRows.map(tierCapFor))
+      : maxMultiplier
   const multiplier = Math.min(preliminaryMultiplier, gateCapMultiplier)
   const bonusAmount = Math.round(baseBonus * multiplier)
   const withheldAmount = Math.max(0, Math.round(baseBonus * preliminaryMultiplier) - bonusAmount)
   const unearnedAmount = Math.max(0, Math.round(baseBonus) - bonusAmount)
+  const hasGateFailure = failedGateRows.length > 0
 
   let status: PerformanceStatus = 'below'
-  if (gateFailedCriticalIds.length > 0) status = 'gated'
-  else if (finalScore >= payout.bonusThresholdPct - SCORE_EPSILON) {
-    status =
-      finalScore >= 100 - SCORE_EPSILON && gateFailedRequiredIds.length === 0
-        ? 'optimal'
-        : 'partial'
+  if (hasGateFailure && gateCapMultiplier <= SCORE_EPSILON) status = 'gated'
+  else if (
+    finalScore >= 100 - SCORE_EPSILON &&
+    gateFailedRequiredIds.length === 0 &&
+    gateFailedCriticalIds.length === 0
+  ) {
+    status = 'optimal'
+  } else if (multiplier > SCORE_EPSILON) {
+    status = 'partial'
   }
 
   const nameById = new Map(items.map((item) => [item.id, item.name?.trim() || item.id]))
@@ -771,19 +908,32 @@ export function computeKpis(master: ComputationMaster, items: KpiInput[]): Sheet
       `Poin di atas target hanya bernilai ${formatPercent(payout.overTargetFactorPct, 1)} (diminishing return).`,
     )
   }
+  const describeGateFailures = (ids: string[]) =>
+    ids
+      .map((id) => {
+        const row = rows.find((item) => item.id === id)
+        const severity = row ? gateSeverity(row) : null
+        const name = nameById.get(id) ?? id
+        return severity === null ? name : `${name} (capaian gate ${formatPercent(severity * 100, 1)})`
+      })
+      .join(', ')
   if (gateFailedCriticalIds.length > 0) {
     punishmentReasons.push(
-      `Gate kritis gagal (${gateFailedCriticalIds.map((id) => nameById.get(id) ?? id).join(', ')}): insentif ditahan penuh.`,
+      gateCapMultiplier <= SCORE_EPSILON
+        ? `Gate kritis gagal (${describeGateFailures(gateFailedCriticalIds)}): insentif ditahan penuh.`
+        : `Gate kritis gagal (${describeGateFailures(gateFailedCriticalIds)}): multiplier dibatasi ${formatPercent(gateCapMultiplier * 100, 1)} sesuai tingkat kegagalan.`,
     )
   }
   if (gateFailedRequiredIds.length > 0) {
     punishmentReasons.push(
-      `Gate wajib gagal (${gateFailedRequiredIds.map((id) => nameById.get(id) ?? id).join(', ')}): multiplier dibatasi ${formatPercent(payout.requiredGateCapPct, 1)}.`,
+      gateCapMultiplier <= SCORE_EPSILON && gateFailedCriticalIds.length === 0
+        ? `Gate wajib gagal berat (${describeGateFailures(gateFailedRequiredIds)}): insentif ditahan penuh.`
+        : `Gate wajib gagal (${describeGateFailures(gateFailedRequiredIds)}): multiplier dibatasi ${formatPercent(gateCapMultiplier * 100, 1)} sesuai tingkat kegagalan.`,
     )
   }
-  if (status === 'below' && gateFailedCriticalIds.length === 0) {
+  if (status === 'below') {
     punishmentReasons.push(
-      `Skor di bawah ambang benefit ${formatPercent(payout.bonusThresholdPct, 1)}: insentif belum diperoleh.`,
+      `Skor belum melewati ambang benefit ${formatPercent(payout.bonusThresholdPct, 1)}: insentif belum diperoleh.`,
     )
   }
   if (withheldAmount > 0) {
@@ -804,6 +954,10 @@ export function computeKpis(master: ComputationMaster, items: KpiInput[]): Sheet
     status,
     statusLabel: STATUS_LABELS[status],
     multiplier,
+    personalMultiplier: multiplier,
+    teamScore: null,
+    teamMultiplier: null,
+    accountabilityPct: 0,
     scoreMultiplier,
     maxMultiplier,
     gateCapMultiplier,
@@ -837,21 +991,116 @@ export function computePerson(master: WorkspaceMaster, person: SalesPerson): She
       direction: kpi.direction,
       gate: kpi.gate,
       gateMinPct: kpi.gateMinPct,
+      prorate: kpi.prorate,
       targetFactor: person.targetFactor ?? '1',
     })),
   )
 }
 
+/** Seluruh bawahan di subtree seseorang (aman dari siklus data rusak). */
+export function getDescendants(person: SalesPerson, sales: SalesPerson[]): SalesPerson[] {
+  const childrenByParent = new Map<string, SalesPerson[]>()
+  for (const item of sales) {
+    if (!item.parentId) continue
+    const list = childrenByParent.get(item.parentId) ?? []
+    list.push(item)
+    childrenByParent.set(item.parentId, list)
+  }
+  const out: SalesPerson[] = []
+  const visited = new Set<string>([person.id])
+  const queue: SalesPerson[] = [...(childrenByParent.get(person.id) ?? [])]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (visited.has(current.id)) continue
+    visited.add(current.id)
+    out.push(current)
+    queue.push(...(childrenByParent.get(current.id) ?? []))
+  }
+  return out
+}
+
 export function computeWorkspace(workspace: Workspace): WorkspaceComputation {
-  const persons: PersonComputation[] = workspace.sales.map((person) => ({
+  const personalPersons: PersonComputation[] = workspace.sales.map((person) => ({
     salesId: person.id,
     computed: computePerson(workspace.master, person),
   }))
   const validation = validateWorkspace(workspace)
-  const finalPersons = persons.filter(
-    (item) =>
-      validation.master.valid && validation.sales.persons[item.salesId]?.valid === true,
-  )
+  const isFinalId = (salesId: string) =>
+    validation.master.valid && validation.sales.persons[salesId]?.valid === true
+  const personalById = new Map(personalPersons.map((item) => [item.salesId, item.computed]))
+  const payout = normalizePayoutPolicy(workspace.master.payout)
+
+  // Linkage hierarki: sebagian multiplier Manager/SPV berasal dari skor tim bawahan final.
+  // Hanya berlaku bila multiplier personal > 0, dan hasil gabungan tidak boleh melampaui cap gate personal.
+  const persons: PersonComputation[] = personalPersons.map((item) => {
+    const person = workspace.sales.find((candidate) => candidate.id === item.salesId)
+    const computed = item.computed
+    if (!person) return item
+    const accountabilityPct =
+      person.role === 'manager'
+        ? payout.managerAccountabilityPct
+        : person.role === 'spv'
+          ? payout.spvAccountabilityPct
+          : 0
+    if (accountabilityPct <= 0 || computed.multiplier <= SCORE_EPSILON) {
+      return { ...item, computed: { ...computed, accountabilityPct } }
+    }
+    const finalDescendants = getDescendants(person, workspace.sales).filter((descendant) =>
+      isFinalId(descendant.id),
+    )
+    if (finalDescendants.length === 0) {
+      return { ...item, computed: { ...computed, accountabilityPct } }
+    }
+    const teamScore = roleWeightedAverage(
+      finalDescendants.map((descendant) => ({
+        role: descendant.role,
+        score: personalById.get(descendant.id)?.finalScore ?? Number.NaN,
+      })),
+      workspace.master.roleWeights,
+    )
+    if (teamScore === null) {
+      return { ...item, computed: { ...computed, accountabilityPct } }
+    }
+    const teamMultiplier = benefitMultiplier(teamScore, payout)
+    const weight = accountabilityPct / 100
+    const blended = (1 - weight) * computed.multiplier + weight * teamMultiplier
+    const finalMultiplier = Math.min(blended, computed.gateCapMultiplier, payout.maxMultiplierPct / 100)
+    const bonusAmount = Math.round(computed.baseBonus * finalMultiplier)
+    const preliminary = Math.min(computed.scoreMultiplier, computed.maxMultiplier)
+    const withheldAmount = Math.max(
+      0,
+      Math.round(computed.baseBonus * preliminary) - bonusAmount,
+    )
+    const benefitReasons = [...computed.benefitReasons]
+    benefitReasons.push(
+      `Akuntabilitas hierarki: ${formatNumberId(accountabilityPct, 1)}% dari multiplier tim bawahan ${formatPercent(teamMultiplier * 100, 1)} (skor tim ${formatPercent(teamScore, 1)}) digabung ke multiplier personal ${formatPercent(computed.multiplier * 100, 1)} → ${formatPercent(finalMultiplier * 100, 1)}.`,
+    )
+    const punishmentReasons = [...computed.punishmentReasons]
+    if (finalMultiplier < blended - SCORE_EPSILON) {
+      punishmentReasons.push(
+        `Hasil gabungan tim tetap dibatasi cap gate ${formatPercent(computed.gateCapMultiplier * 100, 1)}.`,
+      )
+    }
+    return {
+      ...item,
+      computed: {
+        ...computed,
+        multiplier: finalMultiplier,
+        personalMultiplier: computed.multiplier,
+        teamScore,
+        teamMultiplier,
+        accountabilityPct,
+        bonusAmount,
+        withheldAmount,
+        unearnedAmount: Math.max(0, Math.round(computed.baseBonus) - bonusAmount),
+        benefitReasons,
+        punishmentReasons,
+        bonusNote: [...benefitReasons, ...punishmentReasons].join(' '),
+      },
+    }
+  })
+
+  const finalPersons = persons.filter((item) => isFinalId(item.salesId))
   const totalSales = persons.length
   const validSalesCount = finalPersons.length
   const finalAverageScore =
@@ -932,6 +1181,9 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
   const maxMultiplier = parseNumericField(payout?.maxMultiplierPct ?? '')
   const overTargetFactor = parseNumericField(payout?.overTargetFactorPct ?? '')
   const requiredGateCap = parseNumericField(payout?.requiredGateCapPct ?? '')
+  const benefitFloor = parseNumericField(payout?.benefitFloorPct ?? '')
+  const managerAccountability = parseNumericField(payout?.managerAccountabilityPct ?? '')
+  const spvAccountability = parseNumericField(payout?.spvAccountabilityPct ?? '')
   const payoutValid =
     threshold !== null &&
     threshold >= 50 &&
@@ -944,7 +1196,16 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     overTargetFactor <= 100 &&
     requiredGateCap !== null &&
     requiredGateCap >= 0 &&
-    requiredGateCap <= 100
+    requiredGateCap <= 100 &&
+    benefitFloor !== null &&
+    benefitFloor >= 0 &&
+    benefitFloor <= 40 &&
+    managerAccountability !== null &&
+    managerAccountability >= 0 &&
+    managerAccountability <= 50 &&
+    spvAccountability !== null &&
+    spvAccountability >= 0 &&
+    spvAccountability <= 50
   const roleWeightManager = parseNumericField(master.roleWeights?.manager ?? '')
   const roleWeightSpv = parseNumericField(master.roleWeights?.spv ?? '')
   const roleWeightStaff = parseNumericField(master.roleWeights?.staff ?? '')
@@ -980,7 +1241,7 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     issues.push({
       code: 'payout-invalid',
       message:
-        'Kebijakan payout tidak valid: ambang benefit 50–99%, multiplier maks 100–200%, nilai lebih target dan cap gate wajib 0–100%.',
+        'Kebijakan payout tidak valid: ambang benefit 50–99%, lantai benefit 0–40%, multiplier maks 100–200%, nilai lebih target dan cap gate wajib 0–100%, akuntabilitas Manager/SPV 0–50%.',
     })
   }
   if (!roleWeightsValid) {
@@ -1081,6 +1342,18 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
       issues.push({
         code: 'kpi-weight-too-high',
         message: `Bobot ${label} maksimal ${MAX_WEIGHT_PER_KPI}% agar tidak mendominasi skor.`,
+        kpiId: kpi.id,
+      })
+    }
+
+    if (
+      typeof kpi.prorate !== 'boolean' ||
+      (kindValid && (kpi.kind === 'percent' || kpi.kind === 'decimal') && kpi.prorate === true)
+    ) {
+      row.prorate = true
+      issues.push({
+        code: 'kpi-prorate-invalid',
+        message: `Prorata ${label} tidak berlaku untuk tipe persen/desimal; target selalu target master.`,
         kpiId: kpi.id,
       })
     }
@@ -1498,6 +1771,56 @@ export function createUniqueSalesCode(sales: SalesPerson[], role: SalesRole = 's
 export const MAX_KPIS = 100
 export const MAX_SALES = 50
 
+const AUDIT_ACTOR = 'Pengguna lembar ini'
+
+function withAuditEntry(
+  workspace: Workspace,
+  action: string,
+  detail: string,
+  at: string,
+): Workspace {
+  const entry: AuditEntry = { at, actor: AUDIT_ACTOR, action, detail }
+  return { ...workspace, auditLog: [...workspace.auditLog, entry].slice(-MAX_AUDIT_ENTRIES) }
+}
+
+/** Perubahan data setelah periode Final menurunkan status kembali ke Draft (sekali, tercatat di log). */
+export function markEditedAfterFinal(workspace: Workspace, at: string = new Date().toISOString()): Workspace {
+  if (workspace.periodStatus !== 'final') return workspace
+  return withAuditEntry({ ...workspace, periodStatus: 'draft' }, 'edited-after-final', 'Data diubah setelah status Final; status kembali ke Draft.', at)
+}
+
+/** Tetapkan periode Final. Pemanggil wajib memastikan validateWorkspace(workspace).valid. */
+export function finalizePeriod(workspace: Workspace, at: string = new Date().toISOString()): Workspace {
+  if (workspace.periodStatus === 'locked') return workspace
+  return withAuditEntry({ ...workspace, periodStatus: 'final' }, 'finalized', 'Periode ditetapkan Final.', at)
+}
+
+/** Kunci periode dengan snapshot ringkasan keadaan saat dikunci. Hanya dari status Final. */
+export function lockPeriod(workspace: Workspace, at: string = new Date().toISOString()): Workspace {
+  if (workspace.periodStatus !== 'final') return workspace
+  const computed = computeWorkspace(workspace)
+  const snapshot: LockSnapshot = {
+    at,
+    period: workspace.master.period,
+    totalSales: computed.totalSales,
+    finalSalesCount: computed.finalSalesCount,
+    weightedAverageScore: computed.weightedAverageScore,
+    finalTotalBonus: computed.finalTotalBonus,
+  }
+  return withAuditEntry(
+    { ...workspace, periodStatus: 'locked', lockSnapshot: snapshot },
+    'locked',
+    `Periode dikunci. ${snapshot.finalSalesCount} sales final, total insentif ${formatRupiah(snapshot.finalTotalBonus)}.`,
+    at,
+  )
+}
+
+/** Buka kunci: kembali ke Final (data dapat diubah lagi dan otomatis turun ke Draft saat diubah). */
+export function unlockPeriod(workspace: Workspace, at: string = new Date().toISOString()): Workspace {
+  if (workspace.periodStatus !== 'locked') return workspace
+  return withAuditEntry({ ...workspace, periodStatus: 'final' }, 'unlocked', 'Kunci periode dibuka; status kembali ke Final.', at)
+}
+
 type LegacyKpi = {
   id: string
   name: string
@@ -1546,6 +1869,9 @@ function readPayout(raw: unknown): PayoutPolicy {
     maxMultiplierPct: toFieldString(input.maxMultiplierPct, DEFAULT_PAYOUT_POLICY.maxMultiplierPct).slice(0, 24),
     overTargetFactorPct: toFieldString(input.overTargetFactorPct, DEFAULT_PAYOUT_POLICY.overTargetFactorPct).slice(0, 24),
     requiredGateCapPct: toFieldString(input.requiredGateCapPct, DEFAULT_PAYOUT_POLICY.requiredGateCapPct).slice(0, 24),
+    benefitFloorPct: toFieldString(input.benefitFloorPct, DEFAULT_PAYOUT_POLICY.benefitFloorPct).slice(0, 24),
+    managerAccountabilityPct: toFieldString(input.managerAccountabilityPct, DEFAULT_PAYOUT_POLICY.managerAccountabilityPct).slice(0, 24),
+    spvAccountabilityPct: toFieldString(input.spvAccountabilityPct, DEFAULT_PAYOUT_POLICY.spvAccountabilityPct).slice(0, 24),
   }
 }
 
@@ -1559,7 +1885,51 @@ function readRoleWeights(raw: unknown): RoleWeights {
   }
 }
 
-function readKpiList(raw: unknown, version: 2 | 3 | 4 = 4): MasterKpi[] | null {
+function readPeriodFields(record: Record<string, unknown>, version: number): Pick<Workspace, 'periodStatus' | 'auditLog' | 'lockSnapshot'> {
+  const periodStatus: PeriodStatus =
+    version === 5 &&
+    (record.periodStatus === 'draft' || record.periodStatus === 'final' || record.periodStatus === 'locked')
+      ? record.periodStatus
+      : 'draft'
+  const auditLog: AuditEntry[] = []
+  if (version === 5 && Array.isArray(record.auditLog)) {
+    for (const entry of record.auditLog.slice(-MAX_AUDIT_ENTRIES)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      const item = entry as Partial<AuditEntry>
+      auditLog.push({
+        at: typeof item.at === 'string' ? item.at.slice(0, 40) : '',
+        actor: typeof item.actor === 'string' ? item.actor.slice(0, 80) : '',
+        action: typeof item.action === 'string' ? item.action.slice(0, 48) : '',
+        detail: typeof item.detail === 'string' ? item.detail.slice(0, 240) : '',
+      })
+    }
+  }
+  let lockSnapshot: LockSnapshot | null = null
+  if (
+    version === 5 &&
+    record.lockSnapshot &&
+    typeof record.lockSnapshot === 'object' &&
+    !Array.isArray(record.lockSnapshot)
+  ) {
+    const snap = record.lockSnapshot as Partial<LockSnapshot>
+    lockSnapshot = {
+      at: typeof snap.at === 'string' ? snap.at.slice(0, 40) : '',
+      period: typeof snap.period === 'string' ? snap.period.slice(0, 80) : '',
+      totalSales: typeof snap.totalSales === 'number' && Number.isFinite(snap.totalSales) ? snap.totalSales : 0,
+      finalSalesCount:
+        typeof snap.finalSalesCount === 'number' && Number.isFinite(snap.finalSalesCount) ? snap.finalSalesCount : 0,
+      weightedAverageScore:
+        typeof snap.weightedAverageScore === 'number' && Number.isFinite(snap.weightedAverageScore)
+          ? snap.weightedAverageScore
+          : 0,
+      finalTotalBonus:
+        typeof snap.finalTotalBonus === 'number' && Number.isFinite(snap.finalTotalBonus) ? snap.finalTotalBonus : 0,
+    }
+  }
+  return { periodStatus, auditLog, lockSnapshot }
+}
+
+function readKpiList(raw: unknown, version: 2 | 3 | 4 | 5 = 5): MasterKpi[] | null {
   if (!Array.isArray(raw)) return null
   const seen = new Set<string>()
   const out: MasterKpi[] = []
@@ -1597,12 +1967,16 @@ function readKpiList(raw: unknown, version: 2 | 3 | 4 = 4): MasterKpi[] | null {
           : toFieldString(item.gateMinPct, version === 2 ? inferredGate.gateMinPct : '').slice(0, 24),
       weight: toFieldString(item.weight, '0').slice(0, 32),
       target: toFieldString(item.target, '0').slice(0, 32),
+      prorate:
+        version === 5 && typeof item.prorate === 'boolean'
+          ? item.prorate
+          : defaultProrateForKind(kind),
     })
   }
   return out
 }
 
-function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 = 4): SalesPerson[] {
+function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 | 5 = 5): SalesPerson[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
   const usedCodes = new Set<string>()
@@ -1624,7 +1998,7 @@ function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 = 4
     }
     // Lengkapi kode yang hilang/ganda (data lama) agar tersimpan sebagai kode unik.
     const role: SalesRole =
-      version === 4 && (item.role === 'manager' || item.role === 'spv' || item.role === 'staff')
+      version >= 4 && (item.role === 'manager' || item.role === 'spv' || item.role === 'staff')
         ? item.role
         : 'staff'
     const prefix: Record<SalesRole, string> = { manager: 'MGR', spv: 'SPV', staff: 'STF' }
@@ -1644,7 +2018,7 @@ function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 = 4
       code,
       role,
       parentId:
-        version === 4 && typeof item.parentId === 'string' ? item.parentId.slice(0, 80) : '',
+        version >= 4 && typeof item.parentId === 'string' ? item.parentId.slice(0, 80) : '',
       targetFactor:
         version === 2 ? '1' : toFieldString(item.targetFactor, '1').slice(0, 24) || '1',
       actuals,
@@ -1653,7 +2027,7 @@ function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 = 4
   return out
 }
 
-/** Migrasi lembar v1 (satu tim) menjadi workspace v4: KPI lama jadi master + satu sales. */
+/** Migrasi lembar v1 (satu tim) menjadi workspace v5: KPI lama jadi master + satu sales. */
 export function migrateLegacySheet(raw: unknown): Workspace | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const data = raw as {
@@ -1675,22 +2049,24 @@ export function migrateLegacySheet(raw: unknown): Workspace | null {
     const legacyName = typeof item.name === 'string' ? item.name.slice(0, 160) : ''
     const legacyUnit = typeof item.unit === 'string' ? item.unit.slice(0, 48) : ''
     const inferredGate = inferGate(id, legacyName)
+    const inferredKind = inferKpiKind(legacyName, legacyUnit)
     kpis.push({
       id,
       name: legacyName,
       unit: legacyUnit,
-      kind: inferKpiKind(legacyName, legacyUnit),
+      kind: inferredKind,
       direction: 'higher',
       gate: inferredGate.gate,
       gateMinPct: inferredGate.gateMinPct,
       weight: toFieldString(item.weight, '0').slice(0, 32),
       target: toFieldString(item.target, '0').slice(0, 32),
+      prorate: defaultProrateForKind(inferredKind),
     })
     actuals[id] = toFieldString(item.actual, '0').slice(0, 32)
   }
   const salesName = typeof metaInput.salesName === 'string' ? metaInput.salesName.slice(0, 160) : ''
   return {
-    version: 4,
+    version: 5,
     master: {
       period: typeof metaInput.period === 'string' ? metaInput.period.slice(0, 80) : 'Q1 2027',
       capMax: toFieldString(metaInput.capMax, '120').slice(0, 24),
@@ -1710,6 +2086,9 @@ export function migrateLegacySheet(raw: unknown): Workspace | null {
         actuals,
       },
     ],
+    periodStatus: 'draft',
+    auditLog: [],
+    lockSnapshot: null,
   }
 }
 
@@ -1718,16 +2097,16 @@ export function parseWorkspaceObject(data: unknown): Workspace | null {
   const record = data as Partial<Workspace> & { master?: unknown }
   const version = (data as { version?: unknown }).version
   if (version === 1) return migrateLegacySheet(data)
-  if (version !== 2 && version !== 3 && version !== 4) return null
+  if (version !== 2 && version !== 3 && version !== 4 && version !== 5) return null
   const masterInput =
     record.master && typeof record.master === 'object' && !Array.isArray(record.master)
       ? (record.master as Partial<WorkspaceMaster>)
       : {}
-  const kpis = readKpiList(masterInput.kpis, version as 2 | 3 | 4)
+  const kpis = readKpiList(masterInput.kpis, version as 2 | 3 | 4 | 5)
   const resolvedKpis = kpis ?? DEFAULT_MASTER_KPIS.map((row) => ({ ...row }))
   const kpiIds = new Set(resolvedKpis.map((kpi) => kpi.id))
   return {
-    version: 4,
+    version: 5,
     master: {
       period: typeof masterInput.period === 'string' ? masterInput.period.slice(0, 80) : '',
       capMax: toFieldString(masterInput.capMax, '120').slice(0, 24),
@@ -1736,16 +2115,17 @@ export function parseWorkspaceObject(data: unknown): Workspace | null {
       roleWeights: readRoleWeights(masterInput.roleWeights),
       kpis: resolvedKpis,
     },
-    sales: readSalesList(record.sales, kpiIds, version as 2 | 3 | 4),
+    sales: readSalesList(record.sales, kpiIds, version as 2 | 3 | 4 | 5),
+    ...readPeriodFields(record as Record<string, unknown>, version as number),
   }
 }
 
-/** Normalisasi payload v1/v2/v3/v4 menjadi workspace v4 (untuk cloud/API). */
+/** Normalisasi payload v1/v2/v3/v4/v5 menjadi workspace v5 (untuk cloud/API). */
 export function normalizeWorkspacePayload(value: unknown): Workspace | null {
   return parseWorkspaceObject(value)
 }
 
-/** Pulihkan workspace dari localStorage (v4/v3/v2) atau migrasikan lembar v1; rusak → default. */
+/** Pulihkan workspace dari localStorage (v5/v4/v3/v2) atau migrasikan lembar v1; rusak → default. */
 export function parseStoredWorkspace(raw: string | null): Workspace {
   if (!raw) return createDefaultWorkspace()
   try {
@@ -1758,8 +2138,20 @@ export function parseStoredWorkspace(raw: string | null): Workspace {
 
 export type WorkspaceV3 = {
   version: 3
-  master: Omit<WorkspaceMaster, 'roleWeights'>
+  master: Omit<WorkspaceMaster, 'roleWeights' | 'payout' | 'kpis'> & {
+    payout: Pick<PayoutPolicy, 'bonusThresholdPct' | 'maxMultiplierPct' | 'overTargetFactorPct' | 'requiredGateCapPct'>
+    kpis: Array<Omit<MasterKpi, 'prorate'>>
+  }
   sales: Array<Omit<SalesPerson, 'role' | 'parentId'>>
+}
+
+export type WorkspaceV4 = {
+  version: 4
+  master: Omit<WorkspaceMaster, 'payout' | 'kpis'> & {
+    payout: Pick<PayoutPolicy, 'bonusThresholdPct' | 'maxMultiplierPct' | 'overTargetFactorPct' | 'requiredGateCapPct'>
+    kpis: Array<Omit<MasterKpi, 'prorate'>>
+  }
+  sales: SalesPerson[]
 }
 
 export type WorkspaceV2 = {
@@ -1825,6 +2217,10 @@ export function migrateWorkspaceV3(value: WorkspaceV3): Workspace {
   return parseWorkspaceObject(value) ?? createDefaultWorkspace()
 }
 
+export function migrateWorkspaceV4(value: WorkspaceV4): Workspace {
+  return parseWorkspaceObject(value) ?? createDefaultWorkspace()
+}
+
 /** Validasi struktural ketat payload v3 untuk migrasi ke v4. */
 export function isValidWorkspaceV3(value: unknown): value is WorkspaceV3 {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -1885,12 +2281,12 @@ export function isValidWorkspaceV3(value: unknown): value is WorkspaceV3 {
   return true
 }
 
-/** Validasi struktural ketat payload v4 untuk batas API/cloud. Nilai bisnis yang tidak valid tetap lolos sebagai draft. */
-export function isValidWorkspace(value: unknown): value is Workspace {
+/** Validasi struktural ketat payload v4 untuk migrasi ke v5. */
+export function isValidWorkspaceV4(value: unknown): value is WorkspaceV4 {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const data = value as Partial<Workspace>
+  const data = value as Partial<WorkspaceV4>
   if (data.version !== 4) return false
-  const master = data.master as Partial<WorkspaceMaster> | undefined
+  const master = data.master as Partial<WorkspaceV4['master']> | undefined
   if (!master || typeof master !== 'object' || Array.isArray(master)) return false
   if (typeof master.period !== 'string' || master.period.length > 80) return false
   if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
@@ -1924,6 +2320,97 @@ export function isValidWorkspace(value: unknown): value is Workspace {
     if (!KPI_DIRECTIONS.includes(kpi.direction as KpiDirection)) return false
     if (!GATE_LEVELS.includes(kpi.gate as GateLevel)) return false
     if (typeof kpi.gateMinPct !== 'string' || kpi.gateMinPct.length > 24) return false
+    for (const field of ['weight', 'target'] as const) {
+      if (typeof kpi[field] !== 'string' || (kpi[field] as string).length > 32) return false
+    }
+  }
+  if (!Array.isArray(data.sales) || data.sales.length > MAX_SALES) return false
+  const salesIds = new Set<string>()
+  const SALES_ROLES: SalesRole[] = ['manager', 'spv', 'staff']
+  for (const entry of data.sales) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const person = entry as Partial<SalesPerson>
+    if (typeof person.id !== 'string' || person.id.length < 1 || person.id.length > 80) return false
+    if (salesIds.has(person.id)) return false
+    salesIds.add(person.id)
+    if (typeof person.name !== 'string' || person.name.length > 160) return false
+    if (typeof person.code !== 'string' || person.code.length > 32) return false
+    if (!SALES_ROLES.includes(person.role as SalesRole)) return false
+    if (typeof person.parentId !== 'string' || person.parentId.length > 80) return false
+    if (typeof person.targetFactor !== 'string' || person.targetFactor.length > 24) return false
+    if (!person.actuals || typeof person.actuals !== 'object' || Array.isArray(person.actuals)) return false
+    const entries = Object.entries(person.actuals as Record<string, unknown>)
+    if (entries.length > kpiIds.size) return false
+    for (const [key, val] of entries) {
+      if (!kpiIds.has(key)) return false
+      if (typeof val !== 'string' || val.length > 32) return false
+    }
+  }
+  return true
+}
+
+/** Validasi struktural ketat payload v5 untuk batas API/cloud. Nilai bisnis yang tidak valid tetap lolos sebagai draft. */
+export function isValidWorkspace(value: unknown): value is Workspace {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const data = value as Partial<Workspace>
+  if (data.version !== 5) return false
+  const PERIOD_STATUSES: PeriodStatus[] = ['draft', 'final', 'locked']
+  if (!PERIOD_STATUSES.includes(data.periodStatus as PeriodStatus)) return false
+  if (!Array.isArray(data.auditLog) || data.auditLog.length > MAX_AUDIT_ENTRIES) return false
+  for (const entry of data.auditLog) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const item = entry as Partial<AuditEntry>
+    for (const field of ['at', 'actor', 'action', 'detail'] as const) {
+      if (typeof item[field] !== 'string' || (item[field] as string).length > 240) return false
+    }
+  }
+  if (data.lockSnapshot !== null) {
+    const snap = data.lockSnapshot as Partial<LockSnapshot> | undefined
+    if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return false
+    if (typeof snap.at !== 'string' || snap.at.length > 40) return false
+    if (typeof snap.period !== 'string' || snap.period.length > 80) return false
+    for (const field of ['totalSales', 'finalSalesCount', 'weightedAverageScore', 'finalTotalBonus'] as const) {
+      if (typeof snap[field] !== 'number' || !Number.isFinite(snap[field])) return false
+    }
+  }
+  const master = data.master as Partial<WorkspaceMaster> | undefined
+  if (!master || typeof master !== 'object' || Array.isArray(master)) return false
+  if (typeof master.period !== 'string' || master.period.length > 80) return false
+  if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
+  if (typeof master.baseBonus !== 'string' || master.baseBonus.length > 32) return false
+  const payout = master.payout as Partial<PayoutPolicy> | undefined
+  if (!payout || typeof payout !== 'object' || Array.isArray(payout)) return false
+  for (const field of [
+    'bonusThresholdPct',
+    'maxMultiplierPct',
+    'overTargetFactorPct',
+    'requiredGateCapPct',
+    'benefitFloorPct',
+    'managerAccountabilityPct',
+    'spvAccountabilityPct',
+  ] as const) {
+    if (typeof payout[field] !== 'string' || payout[field].length > 24) return false
+  }
+  const roleWeights = master.roleWeights as Partial<RoleWeights> | undefined
+  if (!roleWeights || typeof roleWeights !== 'object' || Array.isArray(roleWeights)) return false
+  for (const field of ['manager', 'spv', 'staff'] as const) {
+    if (typeof roleWeights[field] !== 'string' || roleWeights[field].length > 24) return false
+  }
+  if (!Array.isArray(master.kpis) || master.kpis.length > MAX_KPIS) return false
+  const kpiIds = new Set<string>()
+  for (const entry of master.kpis) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const kpi = entry as Partial<MasterKpi>
+    if (typeof kpi.id !== 'string' || kpi.id.length < 1 || kpi.id.length > 80) return false
+    if (kpiIds.has(kpi.id)) return false
+    kpiIds.add(kpi.id)
+    if (typeof kpi.name !== 'string' || kpi.name.length > 160) return false
+    if (typeof kpi.unit !== 'string' || kpi.unit.length > 48) return false
+    if (!KPI_KINDS.includes(kpi.kind as KpiKind)) return false
+    if (!KPI_DIRECTIONS.includes(kpi.direction as KpiDirection)) return false
+    if (!GATE_LEVELS.includes(kpi.gate as GateLevel)) return false
+    if (typeof kpi.gateMinPct !== 'string' || kpi.gateMinPct.length > 24) return false
+    if (typeof kpi.prorate !== 'boolean') return false
     for (const field of ['weight', 'target'] as const) {
       if (typeof kpi[field] !== 'string' || (kpi[field] as string).length > 32) return false
     }

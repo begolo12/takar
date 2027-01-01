@@ -52,8 +52,9 @@ type MasterStepProps = {
       | 'gate'
       | 'gateMinPct'
       | 'weight'
-      | 'target',
-    value: string,
+      | 'target'
+      | 'prorate',
+    value: string | boolean,
   ) => void
   onAddKpi: () => void
   onDeleteKpi: (id: string) => void
@@ -123,7 +124,25 @@ export function MasterStep({
       field: 'requiredGateCapPct',
       label: 'Cap gate wajib (%)',
       id: 'payout-required-cap',
-      helper: 'Multiplier maksimum bila gate wajib gagal.',
+      helper: 'Multiplier maksimum bila gate wajib gagal tipis.',
+    },
+    {
+      field: 'benefitFloorPct',
+      label: 'Lantai benefit (%)',
+      id: 'payout-benefit-floor',
+      helper: 'Multiplier di ambang benefit. 0 = kurva sepenuhnya kontinu tanpa loncatan.',
+    },
+    {
+      field: 'managerAccountabilityPct',
+      label: 'Akuntabilitas Manager (%)',
+      id: 'payout-manager-accountability',
+      helper: 'Porsi multiplier Manager dari skor tim bawahan (0–50%).',
+    },
+    {
+      field: 'spvAccountabilityPct',
+      label: 'Akuntabilitas SPV (%)',
+      id: 'payout-spv-accountability',
+      helper: 'Porsi multiplier SPV dari skor tim bawahan (0–50%).',
     },
   ]
 
@@ -457,6 +476,7 @@ export function MasterStep({
                       gateMin: `master-kpi-gate-min-${index}`,
                       weight: `master-kpi-weight-${index}`,
                       target: `master-kpi-target-${index}`,
+                      prorate: `master-kpi-prorate-${index}`,
                     }
                     return (
                       <article key={kpi.id} className="kpi-editor-card master-row">
@@ -703,6 +723,43 @@ export function MasterStep({
                                     : 'Target harus > 0.'}
                               </p>
                             ) : null}
+                          </div>
+
+                          <div className="editor-field">
+                            <label htmlFor={ids.prorate} className="field-label">
+                              Prorata target
+                            </label>
+                            <select
+                              id={ids.prorate}
+                              value={kpi.prorate ? 'yes' : 'no'}
+                              disabled={kpi.kind === 'percent' || kpi.kind === 'decimal'}
+                              onChange={(event) =>
+                                onUpdateKpi(kpi.id, 'prorate', event.target.value === 'yes')
+                              }
+                              aria-label={`Prorata target ${label}`}
+                              aria-invalid={issues?.prorate ? true : undefined}
+                              aria-describedby={
+                                issues?.prorate ? `${ids.prorate}-err` : `${ids.prorate}-helper`
+                              }
+                              className={cn(
+                                'cell-input editor-select',
+                                issues?.prorate && ERROR_CLASS,
+                              )}
+                            >
+                              <option value="yes">Ya — ikut faktor sales</option>
+                              <option value="no">Tidak — target master tetap</option>
+                            </select>
+                            {issues?.prorate ? (
+                              <p id={`${ids.prorate}-err`} className="cell-error">
+                                Prorata hanya untuk nominal/jumlah.
+                              </p>
+                            ) : (
+                              <p id={`${ids.prorate}-helper`} className="field-helper">
+                                {kpi.kind === 'percent' || kpi.kind === 'decimal'
+                                  ? 'Persen/desimal selalu memakai target master.'
+                                  : 'Target dikali faktor target sales.'}
+                              </p>
+                            )}
                           </div>
 
                           <div className="editor-field">

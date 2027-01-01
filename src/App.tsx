@@ -4,6 +4,8 @@ import {
   CircleAlert,
   ClipboardList,
   CloudCheck,
+  Lock,
+  LockOpen,
   CloudOff,
   CloudUpload,
   Printer,
@@ -39,6 +41,7 @@ import {
   LEGACY_STORAGE_KEYS,
   MAX_KPIS,
   MAX_SALES,
+  PERIOD_STATUS_LABELS,
   ROLE_LABELS,
   STORAGE_KEY,
   computeKpis,
@@ -49,9 +52,15 @@ import {
   createUniqueKpiName,
   createUniqueSalesCode,
   createUniqueSalesName,
+  finalizePeriod,
+  formatRupiah,
   getDirectParent,
+  lockPeriod,
+  markEditedAfterFinal,
   parseStoredWorkspace,
+  unlockPeriod,
   validateWorkspace,
+  type KpiKind,
   type PayoutPolicy,
   type RoleWeights,
   type SalesPerson,
@@ -207,9 +216,18 @@ export default function App() {
     }
   }
 
+  const periodLocked = workspace.periodStatus === 'locked'
+
   const applyWorkspace = (next: Workspace) => {
-    setWorkspace(next)
-    persistLocal(next)
+    // Periode terkunci menolak semua perubahan data (transisi status & reset tetap lewat).
+    if (workspace.periodStatus === 'locked' && next.periodStatus === 'locked') return
+    // Mengubah data pada periode Final mengembalikan status ke Draft dan tercatat di log.
+    const applied =
+      workspace.periodStatus === 'final' && next.periodStatus === 'final'
+        ? markEditedAfterFinal(next)
+        : next
+    setWorkspace(applied)
+    persistLocal(applied)
 
     let targetId = sheetIdRef.current
     if (!targetId) {
@@ -231,7 +249,7 @@ export default function App() {
     setSyncState('pending')
     syncTimerRef.current = window.setTimeout(() => {
       syncTimerRef.current = null
-      saveCloudSheet(cloudId, next)
+      saveCloudSheet(cloudId, applied)
         .then((result) => {
           if (seq !== syncSeqRef.current) return
           setSyncState(result.ok ? 'synced' : 'offline')
@@ -246,6 +264,28 @@ export default function App() {
     setStep(next)
     window.scrollTo({ top: 0, behavior: 'auto' })
   }
+
+  const handleFinalizePeriod = () => {
+    if (!validation.valid || workspace.periodStatus !== 'draft') return
+    applyWorkspace(finalizePeriod(workspace))
+  }
+
+  const handleLockPeriod = () => {
+    if (workspace.periodStatus !== 'final') return
+    applyWorkspace(lockPeriod(workspace))
+  }
+
+  const handleUnlockPeriod = () => {
+    if (workspace.periodStatus !== 'locked') return
+    applyWorkspace(unlockPeriod(workspace))
+  }
+
+  const lockDateLabel = (() => {
+    const at = workspace.lockSnapshot?.at
+    if (!at) return null
+    const date = new Date(at)
+    return Number.isNaN(date.getTime()) ? at : date.toLocaleDateString('id-ID')
+  })()
 
   const updateMasterSetting = (field: 'period' | 'capMax' | 'baseBonus', value: string) => {
     applyWorkspace({
@@ -284,14 +324,27 @@ export default function App() {
       | 'gate'
       | 'gateMinPct'
       | 'weight'
-      | 'target',
-    value: string,
+      | 'target'
+      | 'prorate',
+    value: string | boolean,
   ) => {
     applyWorkspace({
       ...workspace,
       master: {
         ...workspace.master,
-        kpis: workspace.master.kpis.map((kpi) => (kpi.id === id ? { ...kpi, [field]: value } : kpi)),
+        kpis: workspace.master.kpis.map((kpi) => {
+          if (kpi.id !== id) return kpi
+          if (field === 'prorate') return { ...kpi, prorate: value === true }
+          if (field === 'kind') {
+            const kind = value as KpiKind
+            return {
+              ...kpi,
+              kind,
+              prorate: kind === 'percent' || kind === 'decimal' ? false : kpi.prorate,
+            }
+          }
+          return { ...kpi, [field]: value as string }
+        }),
       },
     })
   }
@@ -320,6 +373,7 @@ export default function App() {
             gateMinPct: '',
             weight: '0',
             target: '10',
+            prorate: false,
           },
         ],
       },
@@ -599,6 +653,83 @@ export default function App() {
 
         <main id="konten" className="page-main">
           <div className="shell">
+            <section
+              className={cn(
+                'period-status-bar',
+                workspace.periodStatus === 'locked' && 'period-status-bar--locked',
+                workspace.periodStatus === 'final' && 'period-status-bar--final',
+              )}
+              aria-label="Status periode"
+            >
+              <div className="period-status-bar__body">
+                <span
+                  className={cn(
+                    'period-status-chip',
+                    `period-status-chip--${workspace.periodStatus}`,
+                  )}
+                >
+                  {workspace.periodStatus === 'locked' ? (
+                    <Lock className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Check className="size-3.5" aria-hidden="true" />
+                  )}
+                  {PERIOD_STATUS_LABELS[workspace.periodStatus]}
+                </span>
+                <p className="period-status-bar__text">
+                  {workspace.periodStatus === 'draft'
+                    ? 'Periode masih Draft. Finalkan bila seluruh master dan sales valid; perubahan setelah Final otomatis kembali ke Draft.'
+                    : workspace.periodStatus === 'final'
+                      ? 'Periode Final. Perubahan data mengembalikan status ke Draft dan tercatat di log. Kunci periode untuk membekukannya.'
+                      : `Periode Terkunci${lockDateLabel ? ` (${lockDateLabel})` : ''} — input Master Data dan Isi Sales nonaktif.${
+                          workspace.lockSnapshot
+                            ? ` Snapshot: ${workspace.lockSnapshot.finalSalesCount} sales final, total insentif ${formatRupiah(workspace.lockSnapshot.finalTotalBonus)}.`
+                            : ''
+                        }`}
+                </p>
+              </div>
+              <div className="period-status-bar__actions">
+                {workspace.periodStatus === 'draft' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleFinalizePeriod}
+                    disabled={!validation.valid}
+                    className="ghost-btn"
+                    aria-label="Finalkan periode"
+                    title={validation.valid ? undefined : 'Seluruh master dan sales harus valid untuk Final'}
+                  >
+                    <Check className="size-4" aria-hidden="true" />
+                    Finalkan periode
+                  </Button>
+                ) : null}
+                {workspace.periodStatus === 'final' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleLockPeriod}
+                    className="ghost-btn"
+                    aria-label="Kunci periode"
+                  >
+                    <Lock className="size-4" aria-hidden="true" />
+                    Kunci periode
+                  </Button>
+                ) : null}
+                {workspace.periodStatus === 'locked' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleUnlockPeriod}
+                    className="ghost-btn"
+                    aria-label="Buka kunci periode"
+                  >
+                    <LockOpen className="size-4" aria-hidden="true" />
+                    Buka kunci
+                  </Button>
+                ) : null}
+              </div>
+            </section>
+
+            <fieldset disabled={periodLocked} className="period-fieldset">
             {step === 'master' ? (
               <MasterStep
                 master={workspace.master}
@@ -635,6 +766,7 @@ export default function App() {
                 onNext={() => goToStep('hasil')}
               />
             ) : null}
+            </fieldset>
 
             {step === 'hasil' ? (
               <KpiStep

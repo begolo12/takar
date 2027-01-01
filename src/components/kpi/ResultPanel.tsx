@@ -125,7 +125,11 @@ export function ResultPanel({
           <p className="bonus-value tnum">{isFinal ? formatRupiah(bonusAmount) : '—'}</p>
           <p className="bonus-note">
             {isFinal
-              ? `Multiplier final ${formatNumberId(multiplier * 100, 1)}% · dari skor ${formatNumberId(scoreMultiplier * 100, 1)}% · batas multiplier ${formatNumberId(gateCapMultiplier * 100, 1)}%`
+              ? `Multiplier final ${formatNumberId(multiplier * 100, 1)}% · kurva skor ${formatNumberId(scoreMultiplier * 100, 1)}% · batas multiplier ${formatNumberId(gateCapMultiplier * 100, 1)}%${
+                  computed.teamScore !== null
+                    ? ` · skor tim bawahan ${formatNumberId(computed.teamScore, 1)}%`
+                    : ''
+                }`
               : 'Belum dapat difinalkan. Perbaiki aturan master dan lengkapi seluruh realisasi.'}
           </p>
         </div>
