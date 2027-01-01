@@ -4,8 +4,10 @@ import {
   isValidLegacySheet,
   isValidWorkspace,
   isValidWorkspaceV2,
+  isValidWorkspaceV3,
   migrateLegacySheet,
   migrateWorkspaceV2,
+  migrateWorkspaceV3,
   validateWorkspace,
   MAX_KPIS,
   MAX_SALES,
@@ -21,6 +23,7 @@ function normalizeId(raw: unknown): string {
 
 function readWorkspace(payload: unknown): Workspace | null {
   if (isValidWorkspace(payload)) return payload
+  if (isValidWorkspaceV3(payload)) return migrateWorkspaceV3(payload)
   if (isValidWorkspaceV2(payload)) return migrateWorkspaceV2(payload)
   if (isValidLegacySheet(payload)) return migrateLegacySheet(payload)
   return null

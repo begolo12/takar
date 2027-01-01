@@ -39,6 +39,7 @@ import {
   LEGACY_STORAGE_KEYS,
   MAX_KPIS,
   MAX_SALES,
+  ROLE_LABELS,
   STORAGE_KEY,
   computeKpis,
   computeWorkspace,
@@ -48,10 +49,13 @@ import {
   createUniqueKpiName,
   createUniqueSalesCode,
   createUniqueSalesName,
+  getDirectParent,
   parseStoredWorkspace,
   validateWorkspace,
   type PayoutPolicy,
+  type RoleWeights,
   type SalesPerson,
+  type SalesRole,
   type Workspace,
 } from '@/lib/kpi'
 
@@ -139,18 +143,15 @@ export default function App() {
               kpiNames,
               personCode: activeSales?.code ?? '',
               targetFactor: activeSales?.targetFactor ?? '1',
+              roleLabel: activeSales ? ROLE_LABELS[activeSales.role] : undefined,
+              parentName: activeSales
+                ? getDirectParent(activeSales, workspace.sales)?.name
+                : undefined,
             },
             activeComputed,
           )
         : '',
-    [
-      activeComputed,
-      activeSales?.name,
-      activeSales?.code,
-      activeSales?.targetFactor,
-      workspace.master.period,
-      kpiNames,
-    ],
+    [activeComputed, activeSales, workspace.master.period, workspace.sales, kpiNames],
   )
   const emptyComputed = useMemo(() => computeKpis(workspace.master, []), [workspace.master])
   const shareUrl = sheetId
@@ -263,6 +264,16 @@ export default function App() {
     })
   }
 
+  const updateRoleWeight = (field: keyof RoleWeights, value: string) => {
+    applyWorkspace({
+      ...workspace,
+      master: {
+        ...workspace.master,
+        roleWeights: { ...workspace.master.roleWeights, [field]: value },
+      },
+    })
+  }
+
   const updateMasterKpi = (
     id: string,
     field:
@@ -350,12 +361,15 @@ export default function App() {
     if (workspace.sales.length >= MAX_SALES) return
     const id = createSalesId()
     const name = createUniqueSalesName(workspace.sales)
-    const code = createUniqueSalesCode(workspace.sales)
+    const code = createUniqueSalesCode(workspace.sales, 'staff')
     setLastAddedSalesId(id)
     setSelectedId(id)
     applyWorkspace({
       ...workspace,
-      sales: [...workspace.sales, { id, name, code, targetFactor: '1', actuals: {} }],
+      sales: [
+        ...workspace.sales,
+        { id, name, code, role: 'staff', parentId: '', targetFactor: '1', actuals: {} },
+      ],
     })
   }
 
@@ -384,14 +398,24 @@ export default function App() {
 
   const handleUpdateSalesProfile = (
     id: string,
-    field: 'name' | 'code' | 'targetFactor',
+    field: 'name' | 'code' | 'role' | 'parentId' | 'targetFactor',
     value: string,
   ) => {
     applyWorkspace({
       ...workspace,
-      sales: workspace.sales.map((person) =>
-        person.id === id ? { ...person, [field]: value } : person,
-      ),
+      sales: workspace.sales.map((person) => {
+        if (person.id !== id) return person
+        if (field !== 'role') return { ...person, [field]: value }
+        const role = value as SalesRole
+        const requiredParentRole: SalesRole | null =
+          role === 'manager' ? null : role === 'spv' ? 'manager' : 'spv'
+        const currentParent = workspace.sales.find((item) => item.id === person.parentId)
+        const parentId =
+          requiredParentRole && currentParent?.role === requiredParentRole
+            ? person.parentId
+            : ''
+        return { ...person, role, parentId }
+      }),
     })
   }
 
@@ -562,7 +586,7 @@ export default function App() {
                 type="button"
                 onClick={handlePrint}
                 disabled={printDisabled}
-                aria-label="Cetak atau simpan PDF"
+                aria-label="Cetak / PDF"
                 title={printDisabledReason}
                 className="top-btn top-btn--primary"
               >
@@ -584,6 +608,7 @@ export default function App() {
                 onFocusHandled={clearLastAddedKpiId}
                 onChangeSetting={updateMasterSetting}
                 onChangePayout={updatePayoutSetting}
+                onChangeRoleWeights={updateRoleWeight}
                 onUpdateKpi={updateMasterKpi}
                 onAddKpi={handleAddKpi}
                 onDeleteKpi={handleDeleteKpi}

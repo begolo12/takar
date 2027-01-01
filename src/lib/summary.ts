@@ -17,6 +17,8 @@ export type SummaryTarget = {
   kpiNames: string[]
   personCode?: string
   targetFactor?: string
+  roleLabel?: string
+  parentName?: string
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -48,7 +50,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 export function buildSummaryNarrative(target: SummaryTarget, computed: SheetComputation): string {
   const person = target.personName.trim() || 'Sales tanpa nama'
   const code = target.personCode?.trim()
-  const personLabel = code ? `${person} (${code})` : person
+  const roleBits = [target.roleLabel?.trim(), target.parentName?.trim() ? `atasan ${target.parentName.trim()}` : '']
+    .filter(Boolean)
+    .join(' · ')
+  const personLabel = `${person}${code ? ` (${code})` : ''}${roleBits ? ` — ${roleBits}` : ''}`
   const period = target.period.trim() || 'periode ini'
   const factor = target.targetFactor?.trim()
   const factorLine = factor && factor !== '1' ? ` Faktor target sales ${factor}.` : ''

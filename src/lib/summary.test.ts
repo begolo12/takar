@@ -18,7 +18,7 @@ function defaultComputed(personIndex: number) {
 }
 
 test('narasi ringkasan memuat nama, periode, skor, status, dan insentif sales', () => {
-  const { target, computed } = defaultComputed(0)
+  const { target, computed } = defaultComputed(1)
   const narrative = buildSummaryNarrative(target, computed)
   assert.match(narrative, /Andi Pratama/)
   assert.match(narrative, /Q1 2027/)
@@ -54,7 +54,7 @@ test('narasi tanpa indikator master tetap aman', () => {
 })
 
 test('fakta ringkasan menyebut kontribusi skor terbesar dan capaian terendah', () => {
-  const { target, computed } = defaultComputed(0)
+  const { target, computed } = defaultComputed(1)
   const facts = buildSummaryFacts(target, computed)
   const labels = facts.map((fact) => fact.label)
   assert.deepEqual(labels, ['Kontribusi skor terbesar', 'Capaian terendah', 'Kurang menuju optimal'])

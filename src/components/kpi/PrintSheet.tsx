@@ -2,12 +2,15 @@ import {
   GATE_LABELS,
   KPI_DIRECTION_LABELS,
   KPI_KIND_LABELS,
+  ROLE_LABELS,
   effectiveCapMax,
   formatNumberId,
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  getDirectParent,
   normalizePayoutPolicy,
+  normalizeRoleWeights,
   validateWorkspace,
   type SalesPerson,
   type SheetComputation,
@@ -35,6 +38,17 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
     ? [...validation.master.issues, ...(selectedRules?.issues ?? [])]
     : validation.master.issues
   const payout = normalizePayoutPolicy(master.payout)
+  const roleWeights = normalizeRoleWeights(master.roleWeights)
+  const parent = selected ? getDirectParent(selected, workspace.sales) : null
+  const hierarchyLabel = selected
+    ? [
+        ROLE_LABELS[selected.role],
+        selected.code.trim() ? selected.code.trim() : '',
+        parent ? `atasan ${parent.name.trim() || 'tanpa nama'}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
   const TIERS = [
     {
       range: `< ${formatNumberId(payout.bonusThresholdPct)}%`,
@@ -67,6 +81,7 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
         <div className="print-head__meta">
           <div>{master.period.trim() || '—'}</div>
           <div>{selected ? personName : 'Master Data'}</div>
+          {hierarchyLabel ? <div>{hierarchyLabel}</div> : null}
           {!isFinal ? <div className="print-draft">DRAFT — BELUM FINAL</div> : null}
         </div>
       </header>
@@ -289,7 +304,10 @@ export function PrintSheet({ workspace, selected, computed }: PrintSheetProps) {
           {formatNumberId(payout.overTargetFactorPct)}%; multiplier dibatasi{' '}
           {formatNumberId(payout.maxMultiplierPct)}%. Gate wajib gagal membatasi multiplier{' '}
           {formatNumberId(payout.requiredGateCapPct)}%, gate kritis gagal menahan insentif penuh.
-          Estimasi dibulatkan ke Rupiah terdekat dan bersifat simulasi untuk rapat evaluasi.
+          Hierarki Manager → SPV → Staff dengan bobot rekap Manager{' '}
+          {formatNumberId(roleWeights.manager)}% &gt; SPV {formatNumberId(roleWeights.spv)}% &gt;
+          Staff {formatNumberId(roleWeights.staff)}%. Estimasi dibulatkan ke Rupiah terdekat dan
+          bersifat simulasi untuk rapat evaluasi.
         </p>
       </section>
 

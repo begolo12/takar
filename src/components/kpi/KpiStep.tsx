@@ -11,11 +11,15 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import {
+  ROLE_LABELS,
+  buildManagerRollups,
   formatNumberId,
   formatPercent,
   formatRupiah,
   formatWeightDelta,
+  getDirectParent,
   normalizePayoutPolicy,
+  normalizeRoleWeights,
   type SalesPerson,
   type SheetComputation,
   type WorkspaceComputation,
@@ -56,6 +60,16 @@ export function KpiStep({
   const masterValid = validation.master.valid
   const teamFinal = validation.valid
   const payout = normalizePayoutPolicy(master.payout)
+  const roleWeights = normalizeRoleWeights(master.roleWeights)
+  const managerRollups = buildManagerRollups(
+    { version: 4, master, sales },
+    computedMap,
+    validation,
+  )
+  const unassignedCount = sales.filter(
+    (person) => validation.sales.persons[person.id]?.managerIssue,
+  ).length
+  const selectedParent = selected ? getDirectParent(selected, sales) : null
   const selectedRules = selected ? validation.sales.persons[selected.id] ?? null : null
   const selectedFinal = Boolean(selected && activeComputed && masterValid && selectedRules?.valid)
   const selectedName = selected?.name.trim() || 'Sales tanpa nama'
@@ -95,6 +109,14 @@ export function KpiStep({
     if (!selectedRules.factorValid) {
       selectedReasons.push('Faktor target sales harus 0,01–2.')
     }
+    if (selectedRules.roleIssue) {
+      selectedReasons.push('Peran sales harus Manager, SPV, atau Staff.')
+    }
+    if (selectedRules.managerIssue === 'missing') {
+      selectedReasons.push('Atasan langsung belum diatur (Manager → SPV → Staff).')
+    } else if (selectedRules.managerIssue === 'invalid') {
+      selectedReasons.push('Atasan langsung tidak sesuai hierarki Manager → SPV → Staff.')
+    }
     if (selectedRules.missingKpiIds.length > 0) {
       selectedReasons.push(`${selectedRules.missingKpiIds.length} realisasi belum diisi.`)
     }
@@ -130,11 +152,11 @@ export function KpiStep({
         </div>
         <div className="team-stat">
           <span className="team-stat__label">
-            Rata-rata final ({workspaceComputed.finalSalesCount} sales)
+            Rata-rata tertimbang peran ({workspaceComputed.finalSalesCount} final)
           </span>
           {workspaceComputed.finalSalesCount > 0 ? (
             <strong className="team-stat__value tnum">
-              {formatPercent(workspaceComputed.finalAverageScore, 1)}
+              {formatPercent(workspaceComputed.weightedAverageScore, 1)}
             </strong>
           ) : (
             <strong className="team-stat__value team-stat__value--small team-stat__value--pending">
@@ -191,6 +213,85 @@ export function KpiStep({
         </div>
       ) : null}
 
+      <section className="manager-rollups" aria-labelledby="manager-rollups-heading">
+        <div className="manager-rollups-head">
+          <div>
+            <h3 id="manager-rollups-heading" className="card-title">
+              Rekap per Manager
+            </h3>
+            <p className="card-sub">
+              Skor tim berbobot level: Manager {formatNumberId(roleWeights.manager)}% &gt; SPV{' '}
+              {formatNumberId(roleWeights.spv)}% &gt; Staff {formatNumberId(roleWeights.staff)}%.
+              Total insentif adalah jumlah final subtree.
+            </p>
+          </div>
+          {unassignedCount > 0 ? (
+            <span className="manager-rollups-note tnum">{unassignedCount} belum diatur</span>
+          ) : null}
+        </div>
+        {managerRollups.length === 0 ? (
+          <p className="manager-rollups-empty">
+            Belum ada Manager. Tetapkan peran Manager pada salah satu sales untuk membuat rekap tim.
+          </p>
+        ) : (
+          <div className="manager-rollup-grid">
+            {managerRollups.map((rollup) => (
+              <article key={rollup.managerId} className="manager-rollup-card">
+                <div className="manager-rollup-top">
+                  <div className="min-w-0">
+                    <h4 className="manager-rollup-name">
+                      {rollup.managerName}
+                      {rollup.managerCode ? (
+                        <span className="manager-rollup-code tnum"> {rollup.managerCode}</span>
+                      ) : null}
+                    </h4>
+                    <p className="manager-rollup-sub tnum">
+                      {rollup.directSpvCount} SPV · {rollup.directStaffCount} Staff langsung ·{' '}
+                      {rollup.descendantCount} bawahan
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="notice-link"
+                    onClick={() => onSelect(rollup.managerId)}
+                    aria-label={`Lihat ${rollup.managerName}`}
+                  >
+                    Lihat
+                  </button>
+                </div>
+                <div className="manager-rollup-score">
+                  <span className="manager-rollup-score__label">Skor tim tertimbang</span>
+                  <strong className="tnum">
+                    {rollup.weightedScore === null
+                      ? 'Belum final'
+                      : `${formatPercent(rollup.weightedScore, 1)}`}
+                  </strong>
+                </div>
+                <dl className="manager-rollup-levels">
+                  {(['manager', 'spv', 'staff'] as const).map((role) => (
+                    <div key={role} className="manager-rollup-level">
+                      <dt>
+                        {ROLE_LABELS[role]} · {formatNumberId(roleWeights[role])}%
+                      </dt>
+                      <dd className="tnum">
+                        {rollup.levelAverages[role].average === null
+                          ? '—'
+                          : formatPercent(rollup.levelAverages[role].average!, 1)}{' '}
+                        ({rollup.levelAverages[role].count})
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="manager-rollup-foot tnum">
+                  {rollup.finalCount} final · Total insentif {formatRupiah(rollup.totalBonus)}
+                  {rollup.gatedCount > 0 ? ` · ${rollup.gatedCount} gated` : ''}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       <div className="work-split">
         <PeopleList
           title="Pilih sales"
@@ -222,6 +323,8 @@ export function KpiStep({
               personName={selectedName}
               period={master.period}
               personCode={selected.code}
+              roleLabel={ROLE_LABELS[selected.role]}
+              parentName={selectedParent?.name}
               targetFactor={selected.targetFactor}
               computed={activeComputed}
               summaryText={summaryText}

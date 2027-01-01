@@ -14,12 +14,23 @@ export type MasterKpi = {
   target: string
 }
 
+export type SalesRole = 'manager' | 'spv' | 'staff'
+
 export type SalesPerson = {
   id: string
   name: string
   code: string
+  role: SalesRole
+  /** Atasan langsung: Manager untuk SPV, SPV untuk Staff, kosong untuk Manager. */
+  parentId: string
   targetFactor: string
   actuals: Record<string, string>
+}
+
+export type RoleWeights = {
+  manager: string
+  spv: string
+  staff: string
 }
 
 export type PayoutPolicy = {
@@ -34,11 +45,12 @@ export type WorkspaceMaster = {
   capMax: string
   baseBonus: string
   payout: PayoutPolicy
+  roleWeights: RoleWeights
   kpis: MasterKpi[]
 }
 
 export type Workspace = {
-  version: 3
+  version: 4
   master: WorkspaceMaster
   sales: SalesPerson[]
 }
@@ -124,7 +136,27 @@ export type WorkspaceComputation = {
   finalTotalBonus: number
   provisionalAverageScore: number
   provisionalTotalBonus: number
+  /** Rata-rata final tertimbang peran (level Manager > SPV > Staff). */
+  weightedAverageScore: number
+  provisionalWeightedAverageScore: number
   statusCounts: Record<PerformanceStatus, number>
+}
+
+export type ManagerRollup = {
+  managerId: string
+  managerName: string
+  managerCode: string
+  directSpvCount: number
+  directStaffCount: number
+  descendantCount: number
+  finalCount: number
+  weightedScore: number | null
+  levelAverages: Record<SalesRole, { average: number | null; count: number }>
+  totalBonus: number
+  gatedCount: number
+  optimalCount: number
+  partialCount: number
+  belowCount: number
 }
 
 export type NameIssue = 'missing' | 'duplicate'
@@ -152,6 +184,10 @@ export type RuleIssueCode =
   | 'sales-code-missing'
   | 'sales-code-duplicate'
   | 'sales-factor-invalid'
+  | 'sales-role-invalid'
+  | 'sales-manager-missing'
+  | 'sales-manager-invalid'
+  | 'role-weights-invalid'
   | 'actual-missing'
   | 'actual-invalid'
 
@@ -179,6 +215,7 @@ export type MasterValidation = {
   periodValid: boolean
   bonusValid: boolean
   payoutValid: boolean
+  roleWeightsValid: boolean
   weight: { totalWeight: number; weightDelta: number; weightValid: boolean }
   rows: Record<string, KpiRuleIssues>
   issues: RuleIssue[]
@@ -190,6 +227,8 @@ export type PersonValidation = {
   nameIssue?: NameIssue
   codeIssue?: NameIssue
   factorValid: boolean
+  roleIssue?: 'invalid'
+  managerIssue?: 'missing' | 'invalid'
   missingKpiIds: string[]
   invalidKpiIds: string[]
   issues: RuleIssue[]
@@ -208,12 +247,31 @@ export type WorkspaceValidation = {
   issues: RuleIssue[]
 }
 
-export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v3'
+export const STORAGE_KEY = 'kpi-sales-calculator.workspace.v4'
 export const LEGACY_STORAGE_KEYS = [
+  'kpi-sales-calculator.workspace.v3',
   'kpi-sales-calculator.workspace.v2',
   'takar.workspace.v2',
   'takar.sheet.v1',
 ] as const
+
+export const ROLE_LABELS: Record<SalesRole, string> = {
+  manager: 'Manager',
+  spv: 'SPV',
+  staff: 'Staff',
+}
+
+export const ROLE_RANK: Record<SalesRole, number> = {
+  manager: 0,
+  spv: 1,
+  staff: 2,
+}
+
+export const DEFAULT_ROLE_WEIGHTS: RoleWeights = {
+  manager: '40',
+  spv: '35',
+  staff: '25',
+}
 export const WEIGHT_TOLERANCE = 1e-6
 const SCORE_EPSILON = 1e-9
 
@@ -316,9 +374,27 @@ export const DEFAULT_MASTER_KPIS: MasterKpi[] = [
 
 export const DEFAULT_SALES: SalesPerson[] = [
   {
+    id: 'sales-maya',
+    name: 'Maya Anggraini',
+    code: 'MGR-001',
+    role: 'manager',
+    parentId: '',
+    targetFactor: '1',
+    actuals: {
+      'kpi-revenue': '510',
+      'kpi-gpm': '21',
+      'kpi-akuisisi': '4',
+      'kpi-collection': '91',
+      'kpi-conversion': '27',
+      'kpi-crm': '4',
+    },
+  },
+  {
     id: 'sales-andi',
     name: 'Andi Pratama',
-    code: 'SLS-001',
+    code: 'SPV-001',
+    role: 'spv',
+    parentId: 'sales-maya',
     targetFactor: '1',
     actuals: {
       'kpi-revenue': '460',
@@ -332,7 +408,9 @@ export const DEFAULT_SALES: SalesPerson[] = [
   {
     id: 'sales-sari',
     name: 'Sari Dewi',
-    code: 'SLS-002',
+    code: 'STF-001',
+    role: 'staff',
+    parentId: 'sales-andi',
     targetFactor: '1',
     actuals: {
       'kpi-revenue': '520',
@@ -354,12 +432,13 @@ export const STATUS_LABELS: Record<PerformanceStatus, string> = {
 
 export function createDefaultWorkspace(): Workspace {
   return {
-    version: 3,
+    version: 4,
     master: {
       period: 'Q1 2027',
       capMax: '120',
       baseBonus: '5000000',
       payout: { ...DEFAULT_PAYOUT_POLICY },
+      roleWeights: { ...DEFAULT_ROLE_WEIGHTS },
       kpis: DEFAULT_MASTER_KPIS.map((row) => ({ ...row })),
     },
     sales: DEFAULT_SALES.map((person) => ({ ...person, actuals: { ...person.actuals } })),
@@ -446,6 +525,61 @@ export function normalizePayoutPolicy(payout: Partial<PayoutPolicy> | undefined)
     overTargetFactorPct: pick(payout?.overTargetFactorPct, 50, 0, 100),
     requiredGateCapPct: pick(payout?.requiredGateCapPct, 50, 0, 100),
   }
+}
+
+export type NormalizedRoleWeights = Record<SalesRole, number>
+
+/** Bobot peran efektif untuk rekap; nilai yang tidak valid kembali ke default 40/35/25. */
+export function normalizeRoleWeights(roleWeights: Partial<RoleWeights> | undefined): NormalizedRoleWeights {
+  const pick = (raw: string | undefined, fallback: number) => {
+    const parsed = raw == null ? null : parseNumericField(raw)
+    return parsed === null ? fallback : clamp(parsed, 0, 100)
+  }
+  return {
+    manager: pick(roleWeights?.manager, 40),
+    spv: pick(roleWeights?.spv, 35),
+    staff: pick(roleWeights?.staff, 25),
+  }
+}
+
+/**
+ * Rata-rata tertimbang berbasis level peran: rata-rata tiap peran dihitung dulu,
+ * lalu dibobotkan (Manager > SPV > Staff). Level tanpa orang dinormalisasi ulang.
+ */
+export function roleWeightedAverage(
+  entries: Array<{ role: SalesRole; score: number }>,
+  roleWeights: Partial<RoleWeights> | undefined,
+): number | null {
+  const weights = normalizeRoleWeights(roleWeights)
+  const roles: SalesRole[] = ['manager', 'spv', 'staff']
+  let weightedSum = 0
+  let weightTotal = 0
+  for (const role of roles) {
+    const roleEntries = entries.filter((entry) => entry.role === role && Number.isFinite(entry.score))
+    if (roleEntries.length === 0 || weights[role] <= 0) continue
+    const avg = roleEntries.reduce((sum, entry) => sum + entry.score, 0) / roleEntries.length
+    weightedSum += avg * weights[role]
+    weightTotal += weights[role]
+  }
+  return weightTotal > 0 ? weightedSum / weightTotal : null
+}
+
+export function getDirectParent(person: SalesPerson, sales: SalesPerson[]): SalesPerson | null {
+  if (!person.parentId) return null
+  return sales.find((item) => item.id === person.parentId) ?? null
+}
+
+/** Manager root di puncak rantai atasan (aman dari siklus data rusak). */
+export function getRootManager(person: SalesPerson, sales: SalesPerson[]): SalesPerson | null {
+  const byId = new Map(sales.map((item) => [item.id, item]))
+  const seen = new Set<string>()
+  let current: SalesPerson | undefined = person
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    if (current.role === 'manager') return current
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  return null
 }
 
 /** Nama dinormalisasi untuk aturan wajib isi & unik (tanpa beda kapital/spasi). */
@@ -730,6 +864,23 @@ export function computeWorkspace(workspace: Workspace): WorkspaceComputation {
       ? persons.reduce((sum, item) => sum + item.computed.finalScore, 0) / totalSales
       : 0
   const provisionalTotalBonus = persons.reduce((sum, item) => sum + item.computed.bonusAmount, 0)
+  const roleById = new Map(workspace.sales.map((person) => [person.id, person.role]))
+  const weightedAverageScore =
+    roleWeightedAverage(
+      finalPersons.map((item) => ({
+        role: roleById.get(item.salesId) ?? 'staff',
+        score: item.computed.finalScore,
+      })),
+      workspace.master.roleWeights,
+    ) ?? 0
+  const provisionalWeightedAverageScore =
+    roleWeightedAverage(
+      persons.map((item) => ({
+        role: roleById.get(item.salesId) ?? 'staff',
+        score: item.computed.finalScore,
+      })),
+      workspace.master.roleWeights,
+    ) ?? 0
   const statusCounts: Record<PerformanceStatus, number> = {
     optimal: 0,
     partial: 0,
@@ -749,6 +900,8 @@ export function computeWorkspace(workspace: Workspace): WorkspaceComputation {
     finalTotalBonus,
     provisionalAverageScore,
     provisionalTotalBonus,
+    weightedAverageScore,
+    provisionalWeightedAverageScore,
     statusCounts,
   }
 }
@@ -792,6 +945,19 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     requiredGateCap !== null &&
     requiredGateCap >= 0 &&
     requiredGateCap <= 100
+  const roleWeightManager = parseNumericField(master.roleWeights?.manager ?? '')
+  const roleWeightSpv = parseNumericField(master.roleWeights?.spv ?? '')
+  const roleWeightStaff = parseNumericField(master.roleWeights?.staff ?? '')
+  const roleWeightsValid =
+    roleWeightManager !== null &&
+    roleWeightSpv !== null &&
+    roleWeightStaff !== null &&
+    roleWeightManager > 0 &&
+    roleWeightSpv > 0 &&
+    roleWeightStaff > 0 &&
+    Math.abs(roleWeightManager + roleWeightSpv + roleWeightStaff - 100) < WEIGHT_TOLERANCE &&
+    roleWeightManager > roleWeightSpv &&
+    roleWeightSpv > roleWeightStaff
   const weight = masterWeightValid(master.kpis)
   const rows: Record<string, KpiRuleIssues> = {}
   const issues: RuleIssue[] = []
@@ -815,6 +981,13 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
       code: 'payout-invalid',
       message:
         'Kebijakan payout tidak valid: ambang benefit 50–99%, multiplier maks 100–200%, nilai lebih target dan cap gate wajib 0–100%.',
+    })
+  }
+  if (!roleWeightsValid) {
+    issues.push({
+      code: 'role-weights-invalid',
+      message:
+        'Bobot peran tidak valid: total harus 100% dengan urutan Manager > SPV > Staff (default 40/35/25).',
     })
   }
 
@@ -941,6 +1114,7 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     periodValid &&
     bonusValid &&
     payoutValid &&
+    roleWeightsValid &&
     master.kpis.length >= MIN_KPIS &&
     weight.weightValid &&
     rowIssueCount === 0
@@ -950,6 +1124,7 @@ export function validateMaster(master: WorkspaceMaster): MasterValidation {
     periodValid,
     bonusValid,
     payoutValid,
+    roleWeightsValid,
     weight,
     rows,
     issues,
@@ -971,6 +1146,8 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
 
   const nameCounts = new Map<string, number>()
   const codeCounts = new Map<string, number>()
+  const salesById = new Map(sales.map((person) => [person.id, person]))
+  const SALES_ROLES: SalesRole[] = ['manager', 'spv', 'staff']
   for (const person of sales) {
     const key = normalizeNameKey(person.name ?? '')
     if (key) nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
@@ -1027,6 +1204,47 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
       })
     }
 
+    const roleValid = SALES_ROLES.includes(person.role)
+    let roleIssue: PersonValidation['roleIssue']
+    let managerIssue: PersonValidation['managerIssue']
+    const parentId = person.parentId ?? ''
+    if (!roleValid) {
+      roleIssue = 'invalid'
+      managerIssue = 'invalid'
+      personIssues.push({
+        code: 'sales-role-invalid',
+        message: `Peran sales baris ${index + 1} harus Manager, SPV, atau Staff.`,
+        salesId: person.id,
+      })
+    } else if (person.role === 'manager') {
+      if (parentId !== '') {
+        managerIssue = 'invalid'
+        personIssues.push({
+          code: 'sales-manager-invalid',
+          message: `Manager ${displayName} harus tanpa atasan.`,
+          salesId: person.id,
+        })
+      }
+    } else {
+      const parent = parentId ? salesById.get(parentId) : undefined
+      const requiredParentRole: SalesRole = person.role === 'spv' ? 'manager' : 'spv'
+      if (!parentId) {
+        managerIssue = 'missing'
+        personIssues.push({
+          code: 'sales-manager-missing',
+          message: `${ROLE_LABELS[person.role]} ${displayName} wajib memiliki atasan langsung (${ROLE_LABELS[requiredParentRole]}).`,
+          salesId: person.id,
+        })
+      } else if (!parent || parent.id === person.id || parent.role !== requiredParentRole) {
+        managerIssue = 'invalid'
+        personIssues.push({
+          code: 'sales-manager-invalid',
+          message: `Atasan ${displayName} harus ${ROLE_LABELS[requiredParentRole]} yang terdaftar.`,
+          salesId: person.id,
+        })
+      }
+    }
+
     const missingKpiIds: string[] = []
     const invalidKpiIds: string[] = []
 
@@ -1069,6 +1287,8 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
       nameIssue === undefined &&
       codeIssue === undefined &&
       factorValid &&
+      roleIssue === undefined &&
+      managerIssue === undefined &&
       master.kpis.length > 0 &&
       missingKpiIds.length === 0 &&
       invalidKpiIds.length === 0
@@ -1079,6 +1299,8 @@ export function validateSales(master: WorkspaceMaster, sales: SalesPerson[]): Sa
       nameIssue,
       codeIssue,
       factorValid,
+      roleIssue,
+      managerIssue,
       missingKpiIds,
       invalidKpiIds,
       issues: personIssues,
@@ -1113,6 +1335,89 @@ export function validateWorkspace(workspace: Workspace): WorkspaceValidation {
     sales,
     issues: [...master.issues, ...sales.issues],
   }
+}
+
+/**
+ * Rekap per Manager: subtree Manager → SPV → Staff.
+ * Skor tim adalah rata-rata tertimbang level (Manager > SPV > Staff) dari sales final
+ * di subtree; total insentif adalah jumlah insentif final apa adanya.
+ */
+export function buildManagerRollups(
+  workspace: Workspace,
+  computedMap: Map<string, SheetComputation>,
+  validation: WorkspaceValidation,
+): ManagerRollup[] {
+  const childrenByParent = new Map<string, SalesPerson[]>()
+  for (const person of workspace.sales) {
+    if (!person.parentId) continue
+    const list = childrenByParent.get(person.parentId) ?? []
+    list.push(person)
+    childrenByParent.set(person.parentId, list)
+  }
+  const isFinal = (person: SalesPerson) =>
+    validation.master.valid && validation.sales.persons[person.id]?.valid === true
+
+  return workspace.sales
+    .filter((person) => person.role === 'manager')
+    .map((manager) => {
+      const descendants: SalesPerson[] = []
+      const visited = new Set<string>([manager.id])
+      const queue: SalesPerson[] = [...(childrenByParent.get(manager.id) ?? [])]
+      while (queue.length > 0) {
+        const current = queue.shift()!
+        if (visited.has(current.id)) continue
+        visited.add(current.id)
+        descendants.push(current)
+        queue.push(...(childrenByParent.get(current.id) ?? []))
+      }
+      const subtree = [manager, ...descendants]
+      const finalPersons = subtree.filter(isFinal)
+      const levelAverages = {} as ManagerRollup['levelAverages']
+      const roles: SalesRole[] = ['manager', 'spv', 'staff']
+      for (const role of roles) {
+        const rolePersons = finalPersons.filter((person) => person.role === role)
+        const scores = rolePersons
+          .map((person) => computedMap.get(person.id)?.finalScore)
+          .filter((score): score is number => typeof score === 'number' && Number.isFinite(score))
+        levelAverages[role] = {
+          average: scores.length > 0 ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
+          count: rolePersons.length,
+        }
+      }
+      const weightedScore = roleWeightedAverage(
+        finalPersons
+          .map((person) => ({
+            role: person.role,
+            score: computedMap.get(person.id)?.finalScore ?? Number.NaN,
+          }))
+          .filter((entry) => Number.isFinite(entry.score)),
+        workspace.master.roleWeights,
+      )
+      const statusCounts = { optimal: 0, partial: 0, below: 0, gated: 0 }
+      let totalBonus = 0
+      for (const person of finalPersons) {
+        const computed = computedMap.get(person.id)
+        if (!computed) continue
+        totalBonus += computed.bonusAmount
+        statusCounts[computed.status]++
+      }
+      return {
+        managerId: manager.id,
+        managerName: manager.name.trim() || 'Manager tanpa nama',
+        managerCode: manager.code.trim(),
+        directSpvCount: (childrenByParent.get(manager.id) ?? []).filter((c) => c.role === 'spv').length,
+        directStaffCount: (childrenByParent.get(manager.id) ?? []).filter((c) => c.role === 'staff').length,
+        descendantCount: descendants.length,
+        finalCount: finalPersons.length,
+        weightedScore,
+        levelAverages,
+        totalBonus,
+        gatedCount: statusCounts.gated,
+        optimalCount: statusCounts.optimal,
+        partialCount: statusCounts.partial,
+        belowCount: statusCounts.below,
+      }
+    })
 }
 
 const idFormatter = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
@@ -1181,12 +1486,13 @@ export function createUniqueSalesName(sales: SalesPerson[]): string {
   return `Sales ${index}`
 }
 
-/** Kode sales default yang dijamin belum dipakai (tanpa beda kapital). */
-export function createUniqueSalesCode(sales: SalesPerson[]): string {
+/** Kode sales default yang dijamin belum dipakai (tanpa beda kapital), berdasarkan peran. */
+export function createUniqueSalesCode(sales: SalesPerson[], role: SalesRole = 'staff'): string {
+  const prefix: Record<SalesRole, string> = { manager: 'MGR', spv: 'SPV', staff: 'STF' }
   const used = new Set(sales.map((person) => normalizeNameKey(person.code ?? '')))
   let index = sales.length + 1
-  while (used.has(`sls-${String(index).padStart(3, '0')}`)) index++
-  return `SLS-${String(index).padStart(3, '0')}`
+  while (used.has(`${prefix[role].toLowerCase()}-${String(index).padStart(3, '0')}`)) index++
+  return `${prefix[role]}-${String(index).padStart(3, '0')}`
 }
 
 export const MAX_KPIS = 100
@@ -1243,7 +1549,17 @@ function readPayout(raw: unknown): PayoutPolicy {
   }
 }
 
-function readKpiList(raw: unknown, version: 2 | 3 = 3): MasterKpi[] | null {
+function readRoleWeights(raw: unknown): RoleWeights {
+  const input =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Partial<RoleWeights>) : {}
+  return {
+    manager: toFieldString(input.manager, DEFAULT_ROLE_WEIGHTS.manager).slice(0, 24),
+    spv: toFieldString(input.spv, DEFAULT_ROLE_WEIGHTS.spv).slice(0, 24),
+    staff: toFieldString(input.staff, DEFAULT_ROLE_WEIGHTS.staff).slice(0, 24),
+  }
+}
+
+function readKpiList(raw: unknown, version: 2 | 3 | 4 = 4): MasterKpi[] | null {
   if (!Array.isArray(raw)) return null
   const seen = new Set<string>()
   const out: MasterKpi[] = []
@@ -1286,7 +1602,7 @@ function readKpiList(raw: unknown, version: 2 | 3 = 3): MasterKpi[] | null {
   return out
 }
 
-function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 = 3): SalesPerson[] {
+function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 | 4 = 4): SalesPerson[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
   const usedCodes = new Set<string>()
@@ -1306,30 +1622,38 @@ function readSalesList(raw: unknown, kpiIds: Set<string>, version: 2 | 3 = 3): S
         actuals[key] = toFieldString(value, '').slice(0, 32)
       }
     }
-    // Lengkapi kode yang hilang/ganda (data lama) agar tersimpan sebagai kode unik v3.
+    // Lengkapi kode yang hilang/ganda (data lama) agar tersimpan sebagai kode unik.
+    const role: SalesRole =
+      version === 4 && (item.role === 'manager' || item.role === 'spv' || item.role === 'staff')
+        ? item.role
+        : 'staff'
+    const prefix: Record<SalesRole, string> = { manager: 'MGR', spv: 'SPV', staff: 'STF' }
     const rawCode =
-      version === 3 ? toFieldString(item.code, '').trim().slice(0, 32) : ''
+      version === 2 ? '' : toFieldString(item.code, '').trim().slice(0, 32)
     const codeKey = normalizeNameKey(rawCode)
     let code = rawCode
     if (!code || usedCodes.has(codeKey)) {
       let next = out.length + 1
-      while (usedCodes.has(`sls-${String(next).padStart(3, '0')}`)) next++
-      code = `SLS-${String(next).padStart(3, '0')}`
+      while (usedCodes.has(`${prefix[role].toLowerCase()}-${String(next).padStart(3, '0')}`)) next++
+      code = `${prefix[role]}-${String(next).padStart(3, '0')}`
     }
     usedCodes.add(normalizeNameKey(code))
     out.push({
       id,
       name: typeof item.name === 'string' ? item.name.slice(0, 160) : '',
       code,
+      role,
+      parentId:
+        version === 4 && typeof item.parentId === 'string' ? item.parentId.slice(0, 80) : '',
       targetFactor:
-        version === 3 ? toFieldString(item.targetFactor, '1').slice(0, 24) || '1' : '1',
+        version === 2 ? '1' : toFieldString(item.targetFactor, '1').slice(0, 24) || '1',
       actuals,
     })
   }
   return out
 }
 
-/** Migrasi lembar v1 (satu tim) menjadi workspace v3: KPI lama jadi master + satu sales. */
+/** Migrasi lembar v1 (satu tim) menjadi workspace v4: KPI lama jadi master + satu sales. */
 export function migrateLegacySheet(raw: unknown): Workspace | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const data = raw as {
@@ -1366,19 +1690,22 @@ export function migrateLegacySheet(raw: unknown): Workspace | null {
   }
   const salesName = typeof metaInput.salesName === 'string' ? metaInput.salesName.slice(0, 160) : ''
   return {
-    version: 3,
+    version: 4,
     master: {
       period: typeof metaInput.period === 'string' ? metaInput.period.slice(0, 80) : 'Q1 2027',
       capMax: toFieldString(metaInput.capMax, '120').slice(0, 24),
       baseBonus: toFieldString(metaInput.baseBonus, '5000000').slice(0, 32),
       payout: { ...DEFAULT_PAYOUT_POLICY },
+      roleWeights: { ...DEFAULT_ROLE_WEIGHTS },
       kpis,
     },
     sales: [
       {
         id: 'sales-migrated-1',
         name: salesName || 'Sales 1',
-        code: 'SLS-001',
+        code: 'STF-001',
+        role: 'staff',
+        parentId: '',
         targetFactor: '1',
         actuals,
       },
@@ -1391,33 +1718,34 @@ export function parseWorkspaceObject(data: unknown): Workspace | null {
   const record = data as Partial<Workspace> & { master?: unknown }
   const version = (data as { version?: unknown }).version
   if (version === 1) return migrateLegacySheet(data)
-  if (version !== 2 && version !== 3) return null
+  if (version !== 2 && version !== 3 && version !== 4) return null
   const masterInput =
     record.master && typeof record.master === 'object' && !Array.isArray(record.master)
       ? (record.master as Partial<WorkspaceMaster>)
       : {}
-  const kpis = readKpiList(masterInput.kpis, version as 2 | 3)
+  const kpis = readKpiList(masterInput.kpis, version as 2 | 3 | 4)
   const resolvedKpis = kpis ?? DEFAULT_MASTER_KPIS.map((row) => ({ ...row }))
   const kpiIds = new Set(resolvedKpis.map((kpi) => kpi.id))
   return {
-    version: 3,
+    version: 4,
     master: {
       period: typeof masterInput.period === 'string' ? masterInput.period.slice(0, 80) : '',
       capMax: toFieldString(masterInput.capMax, '120').slice(0, 24),
       baseBonus: toFieldString(masterInput.baseBonus, '5000000').slice(0, 32),
       payout: readPayout(masterInput.payout),
+      roleWeights: readRoleWeights(masterInput.roleWeights),
       kpis: resolvedKpis,
     },
-    sales: readSalesList(record.sales, kpiIds, version as 2 | 3),
+    sales: readSalesList(record.sales, kpiIds, version as 2 | 3 | 4),
   }
 }
 
-/** Normalisasi payload v1/v2/v3 menjadi workspace v3 (untuk cloud/API). */
+/** Normalisasi payload v1/v2/v3/v4 menjadi workspace v4 (untuk cloud/API). */
 export function normalizeWorkspacePayload(value: unknown): Workspace | null {
   return parseWorkspaceObject(value)
 }
 
-/** Pulihkan workspace dari localStorage (v3/v2) atau migrasikan lembar v1; rusak → default. */
+/** Pulihkan workspace dari localStorage (v4/v3/v2) atau migrasikan lembar v1; rusak → default. */
 export function parseStoredWorkspace(raw: string | null): Workspace {
   if (!raw) return createDefaultWorkspace()
   try {
@@ -1426,6 +1754,12 @@ export function parseStoredWorkspace(raw: string | null): Workspace {
   } catch {
     return createDefaultWorkspace()
   }
+}
+
+export type WorkspaceV3 = {
+  version: 3
+  master: Omit<WorkspaceMaster, 'roleWeights'>
+  sales: Array<Omit<SalesPerson, 'role' | 'parentId'>>
 }
 
 export type WorkspaceV2 = {
@@ -1487,12 +1821,16 @@ export function migrateWorkspaceV2(value: WorkspaceV2): Workspace {
   return parseWorkspaceObject(value) ?? createDefaultWorkspace()
 }
 
-/** Validasi struktural ketat payload v3 untuk batas API/cloud. Nilai bisnis yang tidak valid tetap lolos sebagai draft. */
-export function isValidWorkspace(value: unknown): value is Workspace {
+export function migrateWorkspaceV3(value: WorkspaceV3): Workspace {
+  return parseWorkspaceObject(value) ?? createDefaultWorkspace()
+}
+
+/** Validasi struktural ketat payload v3 untuk migrasi ke v4. */
+export function isValidWorkspaceV3(value: unknown): value is WorkspaceV3 {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const data = value as Partial<Workspace>
+  const data = value as Partial<WorkspaceV3>
   if (data.version !== 3) return false
-  const master = data.master as Partial<WorkspaceMaster> | undefined
+  const master = data.master as Partial<WorkspaceV3['master']> | undefined
   if (!master || typeof master !== 'object' || Array.isArray(master)) return false
   if (typeof master.period !== 'string' || master.period.length > 80) return false
   if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
@@ -1529,12 +1867,80 @@ export function isValidWorkspace(value: unknown): value is Workspace {
   const salesIds = new Set<string>()
   for (const entry of data.sales) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const person = entry as Partial<WorkspaceV3['sales'][number]>
+    if (typeof person.id !== 'string' || person.id.length < 1 || person.id.length > 80) return false
+    if (salesIds.has(person.id)) return false
+    salesIds.add(person.id)
+    if (typeof person.name !== 'string' || person.name.length > 160) return false
+    if (typeof person.code !== 'string' || person.code.length > 32) return false
+    if (typeof person.targetFactor !== 'string' || person.targetFactor.length > 24) return false
+    if (!person.actuals || typeof person.actuals !== 'object' || Array.isArray(person.actuals)) return false
+    const entries = Object.entries(person.actuals as Record<string, unknown>)
+    if (entries.length > kpiIds.size) return false
+    for (const [key, val] of entries) {
+      if (!kpiIds.has(key)) return false
+      if (typeof val !== 'string' || val.length > 32) return false
+    }
+  }
+  return true
+}
+
+/** Validasi struktural ketat payload v4 untuk batas API/cloud. Nilai bisnis yang tidak valid tetap lolos sebagai draft. */
+export function isValidWorkspace(value: unknown): value is Workspace {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const data = value as Partial<Workspace>
+  if (data.version !== 4) return false
+  const master = data.master as Partial<WorkspaceMaster> | undefined
+  if (!master || typeof master !== 'object' || Array.isArray(master)) return false
+  if (typeof master.period !== 'string' || master.period.length > 80) return false
+  if (typeof master.capMax !== 'string' || master.capMax.length > 24) return false
+  if (typeof master.baseBonus !== 'string' || master.baseBonus.length > 32) return false
+  const payout = master.payout as Partial<PayoutPolicy> | undefined
+  if (!payout || typeof payout !== 'object' || Array.isArray(payout)) return false
+  for (const field of [
+    'bonusThresholdPct',
+    'maxMultiplierPct',
+    'overTargetFactorPct',
+    'requiredGateCapPct',
+  ] as const) {
+    if (typeof payout[field] !== 'string' || payout[field].length > 24) return false
+  }
+  const roleWeights = master.roleWeights as Partial<RoleWeights> | undefined
+  if (!roleWeights || typeof roleWeights !== 'object' || Array.isArray(roleWeights)) return false
+  for (const field of ['manager', 'spv', 'staff'] as const) {
+    if (typeof roleWeights[field] !== 'string' || roleWeights[field].length > 24) return false
+  }
+  if (!Array.isArray(master.kpis) || master.kpis.length > MAX_KPIS) return false
+  const kpiIds = new Set<string>()
+  for (const entry of master.kpis) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+    const kpi = entry as Partial<MasterKpi>
+    if (typeof kpi.id !== 'string' || kpi.id.length < 1 || kpi.id.length > 80) return false
+    if (kpiIds.has(kpi.id)) return false
+    kpiIds.add(kpi.id)
+    if (typeof kpi.name !== 'string' || kpi.name.length > 160) return false
+    if (typeof kpi.unit !== 'string' || kpi.unit.length > 48) return false
+    if (!KPI_KINDS.includes(kpi.kind as KpiKind)) return false
+    if (!KPI_DIRECTIONS.includes(kpi.direction as KpiDirection)) return false
+    if (!GATE_LEVELS.includes(kpi.gate as GateLevel)) return false
+    if (typeof kpi.gateMinPct !== 'string' || kpi.gateMinPct.length > 24) return false
+    for (const field of ['weight', 'target'] as const) {
+      if (typeof kpi[field] !== 'string' || (kpi[field] as string).length > 32) return false
+    }
+  }
+  if (!Array.isArray(data.sales) || data.sales.length > MAX_SALES) return false
+  const salesIds = new Set<string>()
+  const SALES_ROLES: SalesRole[] = ['manager', 'spv', 'staff']
+  for (const entry of data.sales) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
     const person = entry as Partial<SalesPerson>
     if (typeof person.id !== 'string' || person.id.length < 1 || person.id.length > 80) return false
     if (salesIds.has(person.id)) return false
     salesIds.add(person.id)
     if (typeof person.name !== 'string' || person.name.length > 160) return false
     if (typeof person.code !== 'string' || person.code.length > 32) return false
+    if (!SALES_ROLES.includes(person.role as SalesRole)) return false
+    if (typeof person.parentId !== 'string' || person.parentId.length > 80) return false
     if (typeof person.targetFactor !== 'string' || person.targetFactor.length > 24) return false
     if (!person.actuals || typeof person.actuals !== 'object' || Array.isArray(person.actuals)) return false
     const entries = Object.entries(person.actuals as Record<string, unknown>)

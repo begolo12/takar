@@ -28,6 +28,7 @@ import {
   type KpiKind,
   type MasterValidation,
   type PayoutPolicy,
+  type RoleWeights,
   type WorkspaceMaster,
 } from '@/lib/kpi'
 import { SchemeNote } from './SchemeNote'
@@ -40,6 +41,7 @@ type MasterStepProps = {
   onFocusHandled: () => void
   onChangeSetting: (field: 'period' | 'capMax' | 'baseBonus', value: string) => void
   onChangePayout: (field: keyof PayoutPolicy, value: string) => void
+  onChangeRoleWeights: (field: keyof RoleWeights, value: string) => void
   onUpdateKpi: (
     id: string,
     field:
@@ -68,6 +70,7 @@ export function MasterStep({
   onFocusHandled,
   onChangeSetting,
   onChangePayout,
+  onChangeRoleWeights,
   onUpdateKpi,
   onAddKpi,
   onDeleteKpi,
@@ -336,6 +339,64 @@ export function MasterStep({
                   </p>
                 </div>
               ))}
+            </div>
+
+            <div className="role-weights-block">
+              <h4 className="scheme-rules__title">Bobot peran dalam rekap manager</h4>
+              <p className="card-sub">
+                Skor tim per manager memakai rata-rata tiap level: Manager &gt; SPV &gt; Staff,
+                total 100%.
+              </p>
+              <div className="settings-grid settings-grid--roles">
+                {(
+                  [
+                    { field: 'manager', label: 'Bobot Manager (%)', id: 'role-weight-manager' },
+                    { field: 'spv', label: 'Bobot SPV (%)', id: 'role-weight-spv' },
+                    { field: 'staff', label: 'Bobot Staff (%)', id: 'role-weight-staff' },
+                  ] as Array<{ field: keyof RoleWeights; label: string; id: string }>
+                ).map((item) => (
+                  <div className="setting-field" key={item.field}>
+                    <label htmlFor={item.id} className="field-label">
+                      {item.label}
+                    </label>
+                    <div className="relative">
+                      <Input
+                        id={item.id}
+                        value={master.roleWeights[item.field]}
+                        onChange={(event) =>
+                          onChangeRoleWeights(
+                            item.field,
+                            sanitizeDecimalInput(event.target.value),
+                          )
+                        }
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="0"
+                        aria-invalid={!validation.roleWeightsValid || undefined}
+                        aria-describedby={`${item.id}-helper`}
+                        className={cn(
+                          'setting-input setting-input--cap tnum',
+                          !validation.roleWeightsValid && 'setting-input--error',
+                        )}
+                      />
+                      <span className="setting-suffix" aria-hidden="true">
+                        %
+                      </span>
+                    </div>
+                    <p
+                      id={`${item.id}-helper`}
+                      className={cn(
+                        'field-helper',
+                        !validation.roleWeightsValid && 'field-helper--error',
+                      )}
+                    >
+                      {!validation.roleWeightsValid
+                        ? 'Harus total 100% dan Manager > SPV > Staff.'
+                        : 'Bagian skor rekap pada level ini.'}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
 
@@ -707,7 +768,7 @@ export function MasterStep({
         </div>
 
         <aside className="master-side">
-          <SchemeNote payout={master.payout} />
+          <SchemeNote payout={master.payout} roleWeights={master.roleWeights} />
           <div className="card flow-note">
             <p className="flow-note__text">
               {validation.valid ? (

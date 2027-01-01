@@ -49,7 +49,7 @@ test('saveCloudSheet menolak workspace tidak valid tanpa memanggil jaringan', as
   }
 })
 
-test('fetchCloudSheet membaca workspace v3 dari API', async () => {
+test('fetchCloudSheet membaca workspace v4 dari API', async () => {
   const workspace = createDefaultWorkspace()
   const original = globalThis.fetch
   globalThis.fetch = (async () =>
@@ -63,7 +63,7 @@ test('fetchCloudSheet membaca workspace v3 dari API', async () => {
     if (result.status === 'ok') {
       assert.equal(isValidWorkspace(result.data.workspace), true)
       assert.equal(result.data.updatedAt, '2026-12-30T00:00:00.000Z')
-      assert.equal(result.data.workspace.sales.length, 2)
+      assert.equal(result.data.workspace.sales.length, 3)
     }
   } finally {
     globalThis.fetch = original
@@ -88,9 +88,9 @@ test('fetchCloudSheet memigrasikan payload lembar v1 lama dari API', async () =>
     const result = await fetchCloudSheet('abc12345')
     assert.equal(result.status, 'ok')
     if (result.status === 'ok') {
-      assert.equal(result.data.workspace.version, 3)
+      assert.equal(result.data.workspace.version, 4)
       assert.equal(result.data.workspace.sales[0].name, 'Tim Lama')
-      assert.equal(result.data.workspace.sales[0].code, 'SLS-001')
+      assert.equal(result.data.workspace.sales[0].code, 'STF-001')
       assert.equal(result.data.workspace.sales[0].actuals.k1, '90')
     }
   } finally {

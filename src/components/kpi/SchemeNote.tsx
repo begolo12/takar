@@ -4,18 +4,22 @@ import {
   MIN_KPIS,
   formatNumberId,
   normalizePayoutPolicy,
+  normalizeRoleWeights,
   type PayoutPolicy,
   type PerformanceStatus,
+  type RoleWeights,
 } from '@/lib/kpi'
 
 type SchemeNoteProps = {
   className?: string
   payout?: PayoutPolicy
+  roleWeights?: RoleWeights
 }
 
 /** Info skema benefit & punishment global (berlaku sama untuk semua sales). */
-export function SchemeNote({ className, payout }: SchemeNoteProps) {
+export function SchemeNote({ className, payout, roleWeights }: SchemeNoteProps) {
   const policy = normalizePayoutPolicy(payout)
+  const weights = normalizeRoleWeights(roleWeights)
   const TIERS: Array<{
     key: PerformanceStatus
     range: string
@@ -77,7 +81,13 @@ export function SchemeNote({ className, payout }: SchemeNoteProps) {
             Gate wajib gagal membatasi multiplier {formatNumberId(policy.requiredGateCapPct)}%;
             gate kritis gagal menahan insentif penuh.
           </li>
-          <li>Kode sales unik; faktor target &gt; 0; seluruh realisasi wajib sah menurut tipe.</li>
+          <li>
+            Hierarki wajib Manager → SPV → Staff; kode sales unik; faktor target &gt; 0.
+          </li>
+          <li>
+            Rekap manager memakai bobot level Manager {formatNumberId(weights.manager)}% &gt; SPV{' '}
+            {formatNumberId(weights.spv)}% &gt; Staff {formatNumberId(weights.staff)}%.
+          </li>
           <li>Realisasi kosong tidak dihitung nol; benefit hanya final bila seluruh aturan valid.</li>
         </ul>
       </div>

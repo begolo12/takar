@@ -12,6 +12,8 @@ type ResultPanelProps = {
   personName: string
   period: string
   personCode?: string
+  roleLabel?: string
+  parentName?: string
   targetFactor?: string
   computed: SheetComputation
   summaryText: string
@@ -23,6 +25,8 @@ export function ResultPanel({
   personName,
   period,
   personCode,
+  roleLabel,
+  parentName,
   targetFactor,
   computed,
   summaryText,
@@ -50,6 +54,9 @@ export function ResultPanel({
     targetFactor?.trim() && targetFactor.trim() !== '1'
       ? `Faktor target ×${targetFactor.trim()}`
       : null
+  const hierarchyLabel = [roleLabel?.trim(), parentName?.trim() ? `atasan ${parentName.trim()}` : '']
+    .filter(Boolean)
+    .join(' · ')
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
   const copyTimerRef = useRef<number | null>(null)
@@ -82,6 +89,7 @@ export function ResultPanel({
         <div className="min-w-0">
           <p className="result-eyebrow">Hasil evaluasi KPI</p>
           <p className="result-person truncate">{personName.trim() || 'Sales tanpa nama'}</p>
+          {hierarchyLabel ? <p className="result-hierarchy">{hierarchyLabel}</p> : null}
         </div>
         <span className="period-chip tnum">
           {period.trim() || '—'}

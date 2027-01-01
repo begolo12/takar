@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import {
   MAX_SALES,
+  ROLE_LABELS,
   formatNumberId,
   formatPercent,
   formatRupiah,
@@ -27,6 +28,7 @@ import {
   sanitizeDecimalInput,
   sanitizeKindInput,
   type SalesPerson,
+  type SalesRole,
   type SheetComputation,
   type WorkspaceMaster,
   type WorkspaceValidation,
@@ -47,7 +49,7 @@ type SalesStepProps = {
   onDeleteSales: (id: string) => void
   onUpdateSalesProfile: (
     id: string,
-    field: 'name' | 'code' | 'targetFactor',
+    field: 'name' | 'code' | 'role' | 'parentId' | 'targetFactor',
     value: string,
   ) => void
   onUpdateActual: (salesId: string, kpiId: string, value: string) => void
@@ -96,11 +98,23 @@ export function SalesStep({
     : sales.length === 0
       ? 'Tambah minimal satu sales'
       : !validation.sales.valid
-        ? 'Lengkapi nama unik dan realisasi semua sales agar hasil final'
+        ? 'Lengkapi hierarki Manager → SPV → Staff dan realisasi semua sales agar hasil final'
         : undefined
   const missingCount = selectedRules?.missingKpiIds.length ?? 0
   const invalidCount = selectedRules?.invalidKpiIds.length ?? 0
   const payout = normalizePayoutPolicy(master.payout)
+  const requiredParentRole: SalesRole | null =
+    selected?.role === 'spv' ? 'manager' : selected?.role === 'staff' ? 'spv' : null
+  const eligibleParents = selected
+    ? sales.filter(
+        (person) =>
+          person.id !== selected.id &&
+          (requiredParentRole === null ? false : person.role === requiredParentRole),
+      )
+    : []
+  const currentParent = selected
+    ? sales.find((person) => person.id === selected.parentId) ?? null
+    : null
 
   return (
     <section className="step-panel" aria-labelledby="sales-heading">
@@ -253,7 +267,7 @@ export function SalesStep({
                   onChange={(event) =>
                     onUpdateSalesProfile(selected.id, 'code', event.target.value)
                   }
-                  placeholder="SLS-001"
+                  placeholder="STF-001"
                   autoComplete="off"
                   maxLength={24}
                   aria-invalid={selectedRules?.codeIssue ? true : undefined}
@@ -267,6 +281,92 @@ export function SalesStep({
                       : 'Kode sales sudah dipakai sales lain.'}
                   </p>
                 ) : null}
+              </div>
+              <div className="editor-field">
+                <label htmlFor="sales-role" className="field-label">
+                  Peran
+                </label>
+                <select
+                  id="sales-role"
+                  value={selected.role}
+                  onChange={(event) =>
+                    onUpdateSalesProfile(selected.id, 'role', event.target.value as SalesRole)
+                  }
+                  aria-invalid={selectedRules?.roleIssue ? true : undefined}
+                  aria-describedby={selectedRules?.roleIssue ? 'sales-role-error' : undefined}
+                  className={cn(
+                    'cell-input editor-select',
+                    selectedRules?.roleIssue && 'cell-input--invalid',
+                  )}
+                >
+                  {(Object.keys(ROLE_LABELS) as SalesRole[]).map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
+                    </option>
+                  ))}
+                </select>
+                {selectedRules?.roleIssue ? (
+                  <p id="sales-role-error" className="cell-error">
+                    Peran wajib dipilih.
+                  </p>
+                ) : null}
+              </div>
+              <div className="editor-field">
+                <label htmlFor="sales-parent" className="field-label">
+                  Atasan langsung
+                </label>
+                <select
+                  id="sales-parent"
+                  value={selected.parentId}
+                  disabled={selected.role === 'manager'}
+                  onChange={(event) =>
+                    onUpdateSalesProfile(selected.id, 'parentId', event.target.value)
+                  }
+                  aria-invalid={selectedRules?.managerIssue ? true : undefined}
+                  aria-describedby={
+                    selectedRules?.managerIssue ? 'sales-parent-error' : 'sales-parent-helper'
+                  }
+                  className={cn(
+                    'cell-input editor-select',
+                    selectedRules?.managerIssue && 'cell-input--invalid',
+                  )}
+                >
+                  <option value="">
+                    {selected.role === 'manager'
+                      ? '— tanpa atasan'
+                      : requiredParentRole
+                        ? `Pilih ${ROLE_LABELS[requiredParentRole]}`
+                        : 'Pilih atasan'}
+                  </option>
+                  {selected.parentId && !eligibleParents.some((p) => p.id === selected.parentId) ? (
+                    <option value={selected.parentId}>
+                      {currentParent
+                        ? `${ROLE_LABELS[currentParent.role]}: ${currentParent.name}`
+                        : 'Atasan tidak ditemukan'}
+                    </option>
+                  ) : null}
+                  {eligibleParents.map((parent) => (
+                    <option key={parent.id} value={parent.id}>
+                      {parent.name.trim() || 'Tanpa nama'}
+                      {parent.code ? ` (${parent.code})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {selectedRules?.managerIssue ? (
+                  <p id="sales-parent-error" className="cell-error">
+                    {selectedRules.managerIssue === 'missing'
+                      ? `Atasan ${requiredParentRole ? ROLE_LABELS[requiredParentRole] : ''} wajib dipilih.`
+                      : `Atasan harus ${requiredParentRole ? ROLE_LABELS[requiredParentRole] : ''} yang sesuai.`}
+                  </p>
+                ) : (
+                  <p id="sales-parent-helper" className="field-helper">
+                    {selected.role === 'manager'
+                      ? 'Manager berada di puncak hierarki.'
+                      : selected.role === 'spv'
+                        ? 'SPV berada di bawah Manager.'
+                        : 'Staff berada di bawah SPV.'}
+                  </p>
+                )}
               </div>
               <div className="editor-field">
                 <label htmlFor="sales-factor" className="field-label">
@@ -510,7 +610,7 @@ export function SalesStep({
                     {selectedValid
                       ? selectedComputed && selectedComputed.punishmentReasons.length > 0
                         ? `Data valid. Punishment diterapkan: ${selectedComputed.punishmentReasons.join(' ')}`
-                        : `Nama/kode unik, bobot ${formatNumberId(weight.totalWeight)}% valid, dan semua realisasi terisi. Benefit siap dihitung final.`
+                        : `Hierarki Manager → SPV → Staff valid, bobot ${formatNumberId(weight.totalWeight)}% valid, dan semua realisasi terisi. Benefit siap dihitung final.`
                       : !masterValid
                         ? `Hasil masih draft — aturan master belum valid${
                             !weight.weightValid
